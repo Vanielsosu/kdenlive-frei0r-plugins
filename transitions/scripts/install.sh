@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # SPEC 9: user-local install of the frei0r transition pack (no root).
 set -u
 cd "$(dirname "$0")/.."

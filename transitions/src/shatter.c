@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
+ */
 /* shatter.c - Shatter / Glass-Break transition.
  *
  * frei0r MIXER2 plugin: the outgoing clip breaks into a randomized brick

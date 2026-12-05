@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Validate Empty Source generator render frames (SPEC §5)."""
 import sys
 from pathlib import Path

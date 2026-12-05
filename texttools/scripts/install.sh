@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Install the frei0r plugins and Kdenlive wrappers into user directories.
 set -e -u -o pipefail
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Validate Typing Text effect proof frames (SPEC section 5).
 
 Coverage metric cov(img) counts pixels whose max channel absolute difference

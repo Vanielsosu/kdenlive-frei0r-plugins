@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
+ */
 /* crtpower.c - Retro CRT Power-Off transition.
  *
  * frei0r MIXER2 plugin: three-phase retro CRT power-off. Phase 1 collapses

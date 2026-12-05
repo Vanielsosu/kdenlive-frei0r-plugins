@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Remove exactly the files install.sh would install; never delete directories.
 set -u
 

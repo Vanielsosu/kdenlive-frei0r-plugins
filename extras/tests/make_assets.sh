@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Generate test assets a.mp4 (testsrc2) and b.mp4 (smptebars), 320x240, 24 fps, 1.5 s.
 set -u
 cd "$(dirname "$0")/.."

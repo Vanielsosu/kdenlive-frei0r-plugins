@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Remove exactly the files installed by scripts/install.sh (keeps directories).
 set -u -o pipefail
 

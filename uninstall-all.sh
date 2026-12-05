@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Remove everything installed by install-all.sh (keeps user directories).
 set -u
 ROOT="$(cd "$(dirname "$0")" && pwd)"

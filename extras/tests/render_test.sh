@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Render test for frei0r.firecircle transition: 5 MLT variants, render + frame extraction.
 set -u
 

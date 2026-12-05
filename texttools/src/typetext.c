@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
+ */
 /* typetext.c - Animated "typing text" overlay.
  *
  * frei0r FILTER plugin: overlays animated typing text on the clip using

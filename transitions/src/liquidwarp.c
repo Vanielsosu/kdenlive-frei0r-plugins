@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
+ */
 /* liquidwarp.c - Liquid / Wave Warp Morph transition.
  *
  * frei0r MIXER2 plugin: wave displacement plus a central swirl vortex warps

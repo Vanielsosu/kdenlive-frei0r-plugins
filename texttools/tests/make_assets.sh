@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Create the shared test asset tests/assets/a.mp4 (320x240@24, 1.5 s testsrc2).
 set -e
 

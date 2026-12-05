@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # SPEC 8.2: render test for one frei0r transition tag.
 # Usage: bash tests/render_test.sh <tag>
 set -u

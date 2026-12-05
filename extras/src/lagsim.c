@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
+ */
 /* lagsim.c - Lag Simulation filter.
  *
  * frei0r FILTER plugin: simulates a laggy/unstable capture. Frames are

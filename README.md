@@ -117,7 +117,7 @@ directory. Individual test commands are described in each pack's README.
 ├── docs/           # Kdenlive UI screenshots
 ├── install-all.sh
 ├── uninstall-all.sh
-├── LICENSE         # MIT
+├── LICENSE         # GPL-2.0-or-later
 └── README.md       # this file
 ```
 
@@ -161,4 +161,11 @@ Kdenlive UI evidence captured headlessly (Xvfb) in [`docs/`](docs):
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+**GPL-2.0-or-later** — see [LICENSE](LICENSE).
+
+The frei0r plugin API and the upstream frei0r plugins are GPL-2.0-or-later
+(`frei0r-plugins` ships under GPL-2.0+); these plugins are distributed under the
+same license so they can be used, modified and redistributed as frei0r plugins.
+They are compatible with Kdenlive (GPL-2.0+) and MLT (LGPL-2.1).
+
+Copyright (C) 2026 Kdenlive frei0r plugin pack contributors.

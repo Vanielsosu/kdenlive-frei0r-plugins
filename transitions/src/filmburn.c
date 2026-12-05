@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
+ */
 /* filmburn.c - Film Burn / Light Leak Dissolve transition.
  *
  * frei0r MIXER2 plugin: a diagonal burn front reveals clip B over clip A

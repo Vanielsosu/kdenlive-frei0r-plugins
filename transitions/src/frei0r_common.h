@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
+ */
 /* frei0r_common.h - shared helpers for the Kdenlive frei0r FX transition pack.
  *
  * Header-only, C99, static inline. No mutable globals, no static buffers.

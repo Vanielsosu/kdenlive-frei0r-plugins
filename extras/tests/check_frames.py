@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Frame assertions for the rendered frei0r.firecircle transition.
 
 Compares extracted PNG frames (ramp_1..3, consta_1..3, constb_1..3, low_2, high_2)

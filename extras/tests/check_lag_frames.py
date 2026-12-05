@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Frame assertions for the frei0r.lagsim filter render (tests/out/lag).
 
 Loads {none,drop,jitter,blur}_{1,2,3}.png (frames 0/10/35) plus the full

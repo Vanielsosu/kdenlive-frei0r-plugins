@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
+ */
 /* glitchsplit.c - Glitch / RGB Split transition.
  *
  * frei0r MIXER2 plugin: horizontal glitch bands displace the image while

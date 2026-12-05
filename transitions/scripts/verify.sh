@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # SPEC 8.6: full verification (build + melt registration + renders + XML checks).
 set -u
 cd "$(dirname "$0")/.."

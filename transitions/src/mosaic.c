@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
+ */
 /* mosaic.c - Pixelate-to-Clear Mosaic Dissolve transition.
  *
  * frei0r MIXER2 plugin: a mosaic dissolve where tiles are large in the

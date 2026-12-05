@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
+ */
 /* inkbleed.c - Ink Bleed / Watercolor Spread transition.
  *
  * frei0r MIXER2 plugin: a noise-driven front spreads radially from the

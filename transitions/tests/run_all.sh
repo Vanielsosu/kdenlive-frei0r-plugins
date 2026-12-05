@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # SPEC 8.5: run the full test suite (assets, build, render tests, XML tests).
 set -u
 cd "$(dirname "$0")/.."

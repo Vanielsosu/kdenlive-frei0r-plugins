@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # User-local install of the Kdenlive frei0r extras pack (no root).
 # Installs 2 plugins (firecircle transition, lagsim filter) + 2 Kdenlive XML wrappers.
 set -u

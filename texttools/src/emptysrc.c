@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
+ */
 /* emptysrc.c - frei0r SOURCE plugin: transparent or solid-color source clip.
  *
  * MLT service name comes from the file name (emptysrc.so -> frei0r.emptysrc).

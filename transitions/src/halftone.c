@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
+ */
 /* halftone.c - Halftone / Dot-Screen Dither Dissolve transition.
  *
  * frei0r MIXER2 plugin: a rotated dot-grid halftone screen dissolves clip A

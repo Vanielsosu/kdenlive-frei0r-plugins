@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Top-level test runner: assets, build, both render harnesses + frame checks, XML tests.
 set -u -o pipefail
 
