@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!DOCTYPE kpartgui>
+<effect xmlns="https://www.kdenlive.org" tag="frei0r.lagsim" id="frei0r.lagsim" type="video">
+    <name>Lag Simulation</name>
+    <description>Dropped frames, unstable framerate and motion blur.</description>
+    <author>Kdenlive frei0r extras</author>
+    <parameter type="animated" name="0" max="1" min="0" default="0.40" factor="1" decimals="2">
+        <name>Drop FPS</name>
+    </parameter>
+    <parameter type="animated" name="1" max="1" min="0" default="0.50" factor="1" decimals="2">
+        <name>Instability</name>
+    </parameter>
+    <parameter type="animated" name="2" max="1" min="0" default="0.25" factor="1" decimals="2">
+        <name>Blur</name>
+    
+    </parameter>
+</effect>

@@ -1,0 +1,83 @@
+{
+  "blurwipe": {
+    "service": "frei0r.blurwipe",
+    "params": [
+      {"index": 1, "name": "bluramount", "label": "Blur amount", "default": 0.5},
+      {"index": 2, "name": "angle", "label": "Angle", "default": 0.25},
+      {"index": 3, "name": "smear", "label": "Smear", "default": 0.5}
+    ]
+  },
+  "crtpower": {
+    "service": "frei0r.crtpower",
+    "params": [
+      {"index": 1, "name": "collapse", "label": "Collapse", "default": 0.5},
+      {"index": 2, "name": "glow", "label": "Glow", "default": 0.5},
+      {"index": 3, "name": "scanlines", "label": "Scanlines", "default": 0.4}
+    ]
+  },
+  "filmburn": {
+    "service": "frei0r.filmburn",
+    "params": [
+      {"index": 1, "name": "warmth", "label": "Warmth", "default": 0.55},
+      {"index": 2, "name": "grain", "label": "Grain", "default": 0.35},
+      {"index": 3, "name": "lightleak", "label": "Light leak", "default": 0.5}
+    ]
+  },
+  "glitchsplit": {
+    "service": "frei0r.glitchsplit",
+    "params": [
+      {"index": 1, "name": "intensity", "label": "Intensity", "default": 0.6},
+      {"index": 2, "name": "blocksize", "label": "Block size", "default": 0.5},
+      {"index": 3, "name": "scanlines", "label": "Scanlines", "default": 0.4},
+      {"index": 4, "name": "rgb split", "label": "RGB split", "default": 0.5}
+    ]
+  },
+  "halftone": {
+    "service": "frei0r.halftone",
+    "params": [
+      {"index": 1, "name": "cellsize", "label": "Cell size", "default": 0.5},
+      {"index": 2, "name": "screenangle", "label": "Screen angle", "default": 0.25},
+      {"index": 3, "name": "dotsoftness", "label": "Dot softness", "default": 0.5}
+    ]
+  },
+  "inkbleed": {
+    "service": "frei0r.inkbleed",
+    "params": [
+      {"index": 1, "name": "bleed", "label": "Bleed", "default": 0.5},
+      {"index": 2, "name": "papertexture", "label": "Paper texture", "default": 0.5},
+      {"index": 3, "name": "inkedge", "label": "Ink edge", "default": 0.6}
+    ]
+  },
+  "liquidwarp": {
+    "service": "frei0r.liquidwarp",
+    "params": [
+      {"index": 1, "name": "amplitude", "label": "Amplitude", "default": 0.35},
+      {"index": 2, "name": "wavescale", "label": "Wave scale", "default": 0.5},
+      {"index": 3, "name": "swirl", "label": "Swirl", "default": 0.4}
+    ]
+  },
+  "mosaic": {
+    "service": "frei0r.mosaic",
+    "params": [
+      {"index": 1, "name": "tilesize", "label": "Tile size", "default": 0.5},
+      {"index": 2, "name": "randomness", "label": "Randomness", "default": 0.5},
+      {"index": 3, "name": "softness", "label": "Softness", "default": 0.3}
+    ]
+  },
+  "pagepeel": {
+    "service": "frei0r.pagepeel",
+    "params": [
+      {"index": 1, "name": "curlsize", "label": "Curl size", "default": 0.45},
+      {"index": 2, "name": "shadowdepth", "label": "Shadow depth", "default": 0.6},
+      {"index": 3, "name": "edgelight", "label": "Edge light", "default": 0.5}
+    ]
+  },
+  "shatter": {
+    "service": "frei0r.shatter",
+    "params": [
+      {"index": 1, "name": "piececount", "label": "Piece count", "default": 0.45},
+      {"index": 2, "name": "gravity", "label": "Gravity", "default": 0.5},
+      {"index": 3, "name": "explosion", "label": "Explosion", "default": 0.5}
+    ]
+  }
+}

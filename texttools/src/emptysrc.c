@@ -1,0 +1,180 @@
+/* emptysrc.c - frei0r SOURCE plugin: transparent or solid-color source clip.
+ *
+ * MLT service name comes from the file name (emptysrc.so -> frei0r.emptysrc).
+ * Parameters:
+ *   0 mode    DOUBLE  default 0.0  (0 = fully transparent, 1 = solid color)
+ *   1 color   COLOR   default {0,0,0,1} (alpha ignored by MLT; use opacity)
+ *   2 opacity DOUBLE  default 1.0  (0..1 alpha multiplier for solid mode)
+ */
+
+#include <frei0r.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "frei0r_common.h"
+
+typedef struct
+{
+    int width;
+    int height;
+    double mode;
+    f0r_param_color_t color;
+    double opacity;
+} emptysrc_state_t;
+
+static f0r_plugin_info_t emptysrc_info = {
+    "emptysrc",
+    "Kdenlive frei0r text tools",
+    F0R_PLUGIN_TYPE_SOURCE,
+    F0R_COLOR_MODEL_RGBA8888,
+    FREI0R_MAJOR_VERSION,
+    1, /* major_version */
+    0, /* minor_version */
+    3, /* num_params */
+    "Generates a transparent or solid-color source clip."
+};
+
+FREI0R_PUBLIC int f0r_init(void)
+{
+    return 0;
+}
+
+FREI0R_PUBLIC void f0r_deinit(void)
+{
+}
+
+FREI0R_PUBLIC void f0r_get_plugin_info(f0r_plugin_info_t *info)
+{
+    if (info != NULL) {
+        *info = emptysrc_info;
+    }
+}
+
+FREI0R_PUBLIC void f0r_get_param_info(f0r_param_info_t *info, int param_index)
+{
+    if (info == NULL) {
+        return;
+    }
+    switch (param_index) {
+    case 0:
+        info->type = F0R_PARAM_DOUBLE;
+        info->name = "mode";
+        break;
+    case 1:
+        info->type = F0R_PARAM_COLOR;
+        info->name = "color";
+        break;
+    case 2:
+        info->type = F0R_PARAM_DOUBLE;
+        info->name = "opacity";
+        break;
+    default:
+        info->type = F0R_PARAM_DOUBLE;
+        info->name = "";
+        break;
+    }
+}
+
+FREI0R_PUBLIC f0r_instance_t f0r_construct(unsigned int width,
+                                           unsigned int height)
+{
+    emptysrc_state_t *st = (emptysrc_state_t *)malloc(sizeof(*st));
+    if (st == NULL) {
+        return NULL;
+    }
+    st->width = (int)width;
+    st->height = (int)height;
+    st->mode = 0.0;
+    st->color.r = 0.0f;
+    st->color.g = 0.0f;
+    st->color.b = 0.0f;
+    st->opacity = 1.0;
+    return (f0r_instance_t)st;
+}
+
+FREI0R_PUBLIC void f0r_destruct(f0r_instance_t instance)
+{
+    free(instance);
+}
+
+FREI0R_PUBLIC void f0r_set_param_value(f0r_instance_t instance,
+                                       f0r_param_t param, int param_index)
+{
+    emptysrc_state_t *st = (emptysrc_state_t *)instance;
+    if (st == NULL || param == NULL) {
+        return;
+    }
+    switch (param_index) {
+    case 0:
+        st->mode = *(f0r_param_double *)param;
+        break;
+    case 1:
+        st->color = *(const f0r_param_color_t *)param;
+        break;
+    case 2:
+        st->opacity = *(f0r_param_double *)param;
+        break;
+    default:
+        break;
+    }
+}
+
+FREI0R_PUBLIC void f0r_get_param_value(f0r_instance_t instance,
+                                       f0r_param_t param, int param_index)
+{
+    const emptysrc_state_t *st = (const emptysrc_state_t *)instance;
+    if (st == NULL || param == NULL) {
+        return;
+    }
+    switch (param_index) {
+    case 0:
+        *(f0r_param_double *)param = st->mode;
+        break;
+    case 1:
+        *(f0r_param_color_t *)param = st->color;
+        break;
+    case 2:
+        *(f0r_param_double *)param = st->opacity;
+        break;
+    default:
+        break;
+    }
+}
+
+FREI0R_PUBLIC void f0r_update(f0r_instance_t instance, double time,
+                              const uint32_t *inframe, uint32_t *outframe)
+{
+    const emptysrc_state_t *st = (const emptysrc_state_t *)instance;
+    uint32_t *out;
+    size_t npixels;
+    size_t i;
+
+    (void)time;
+    (void)inframe;
+
+    if (st == NULL || outframe == NULL) {
+        return;
+    }
+    out = outframe;
+    npixels = (size_t)(st->width > 0 ? st->width : 0) *
+              (size_t)(st->height > 0 ? st->height : 0);
+
+    if (st->mode < 0.5) {
+        /* Fully transparent black. */
+        for (i = 0; i < npixels; i++) {
+            out[i] = fr_pack(0.0f, 0.0f, 0.0f, 0.0f);
+        }
+    } else {
+        /* Solid color, straight alpha (MLT applies alpha itself). */
+        float a = fr_clampf((float)st->opacity, 0.0f, 1.0f);
+        uint8_t r = (uint8_t)(fr_clampf(st->color.r, 0.0f, 1.0f) * 255.0f + 0.5f);
+        uint8_t g = (uint8_t)(fr_clampf(st->color.g, 0.0f, 1.0f) * 255.0f + 0.5f);
+        uint8_t b = (uint8_t)(fr_clampf(st->color.b, 0.0f, 1.0f) * 255.0f + 0.5f);
+        uint8_t al = (uint8_t)(a * 255.0f + 0.5f);
+        uint32_t px = ((uint32_t)al << 24) | ((uint32_t)b << 16) |
+                      ((uint32_t)g << 8) | (uint32_t)r;
+        for (i = 0; i < npixels; i++) {
+            out[i] = px;
+        }
+    }
+}

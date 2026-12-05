@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!DOCTYPE kpartgui>
+<transition tag="frei0r.pagepeel" id="frei0r.pagepeel" type="videotransition">
+    <name>Page Peel / Curl</name>
+    <description>Diagonal page curl peels clip A away to reveal clip B, with page lighting, fold highlight and a shadow on the revealed clip.</description>
+    <author>Kdenlive frei0r FX pack</author>
+    <parameter type="animated" name="position" max="1000" min="0" default="0=0;%out=1" factor="1000">
+        <name>Progress</name>
+    </parameter>
+    <parameter type="double" name="1" min="0" max="1" factor="1" default="0.45" decimals="2">
+        <name>Curl size</name>
+    </parameter>
+    <parameter type="double" name="2" min="0" max="1" factor="1" default="0.6" decimals="2">
+        <name>Shadow depth</name>
+    </parameter>
+    <parameter type="double" name="3" min="0" max="1" factor="1" default="0.5" decimals="2">
+        <name>Edge light</name>
+        </parameter>
+    <preview>
+        <parameter name="position">0=0;-1=1</parameter>
+    </preview>
+</transition>

@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<!DOCTYPE kpartgui>
+<transition tag="frei0r.firecircle" id="frei0r.firecircle" type="videotransition">
+    <name>Meme Fire Circle</name>
+    <description>Circular ring of fire burns away the first clip and reveals the second.</description>
+    <author>Kdenlive frei0r extras</author>
+    <parameter type="animated" name="position" max="1000" min="0" default="0=0;%out=1" factor="1000">
+        <name>Progress</name>
+    </parameter>
+    <parameter type="double" name="1" min="0" max="1" factor="1" default="0.30" decimals="2">
+        <name>Ring Width</name>
+    </parameter>
+    <parameter type="double" name="2" min="0" max="1" factor="1" default="0.55" decimals="2">
+        <name>Flames</name>
+    </parameter>
+    <parameter type="double" name="3" min="0" max="1" factor="1" default="0.50" decimals="2">
+        <name>Glow</name>
+    </parameter>
+    <parameter type="double" name="4" min="0" max="1" factor="1" default="0.40" decimals="2">
+        <name>Embers</name>
+    </parameter>
+    <parameter type="double" name="5" min="0" max="1" factor="1" default="0.30" decimals="2">
+        <name>Spin</name>
+    
+    </parameter>
+    <preview>
+        <parameter name="position">0=0;-1=1</parameter>
+    </preview>
+</transition>

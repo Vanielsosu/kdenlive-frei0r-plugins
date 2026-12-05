@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!DOCTYPE kpartgui>
+<transition tag="frei0r.halftone" id="frei0r.halftone" type="videotransition">
+    <name>Halftone Dither</name>
+    <description>Halftone / dot-screen dither dissolve: a rotated dot grid with per-channel screen angles breaks the image into colored dots that grow with progress, dissolving clip A into clip B. Exact at the endpoints: p=0 shows clip A, p=1 shows clip B.</description>
+    <author>Kdenlive frei0r FX pack</author>
+    <parameter type="animated" name="position" max="1000" min="0" default="0=0;%out=1" factor="1000">
+        <name>Progress</name>
+    </parameter>
+    <parameter type="double" name="1" min="0" max="1" factor="1" default="0.5" decimals="2">
+        <name>Cell size</name>
+    </parameter>
+    <parameter type="double" name="2" min="0" max="1" factor="1" default="0.25" decimals="2">
+        <name>Screen angle</name>
+    </parameter>
+    <parameter type="double" name="3" min="0" max="1" factor="1" default="0.5" decimals="2">
+        <name>Dot softness</name>
+        </parameter>
+    <preview>
+        <parameter name="position">0=0;-1=1</parameter>
+    </preview>
+</transition>

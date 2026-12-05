@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!DOCTYPE kpartgui>
+<transition tag="frei0r.liquidwarp" id="frei0r.liquidwarp" type="videotransition">
+    <name>Liquid / Wave Warp</name>
+    <description>Wave displacement and a central swirl vortex morph clip A into clip B.</description>
+    <author>Kdenlive frei0r FX pack</author>
+    <parameter type="animated" name="position" max="1000" min="0" default="0=0;%out=1" factor="1000">
+        <name>Progress</name>
+    </parameter>
+    <parameter type="double" name="1" min="0" max="1" factor="1" default="0.35" decimals="2">
+        <name>Amplitude</name>
+    </parameter>
+    <parameter type="double" name="2" min="0" max="1" factor="1" default="0.5" decimals="2">
+        <name>Wave scale</name>
+    </parameter>
+    <parameter type="double" name="3" min="0" max="1" factor="1" default="0.4" decimals="2">
+        <name>Swirl</name>
+        </parameter>
+    <preview>
+        <parameter name="position">0=0;-1=1</parameter>
+    </preview>
+</transition>

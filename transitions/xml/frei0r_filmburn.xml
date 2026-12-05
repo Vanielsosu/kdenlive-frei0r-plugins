@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!DOCTYPE kpartgui>
+<transition tag="frei0r.filmburn" id="frei0r.filmburn" type="videotransition">
+    <name>Film Burn</name>
+    <description>Diagonal film burn with warm light leak and grain dissolve.</description>
+    <author>Kdenlive frei0r FX pack</author>
+    <parameter type="animated" name="position" max="1000" min="0" default="0=0;%out=1" factor="1000">
+        <name>Progress</name>
+    </parameter>
+    <parameter type="double" name="1" min="0" max="1" factor="1" default="0.55" decimals="2">
+        <name>Warmth</name>
+    </parameter>
+    <parameter type="double" name="2" min="0" max="1" factor="1" default="0.35" decimals="2">
+        <name>Grain</name>
+    </parameter>
+    <parameter type="double" name="3" min="0" max="1" factor="1" default="0.5" decimals="2">
+        <name>Light leak</name>
+    </parameter>
+    <preview>
+        <parameter name="position">0=0;-1=1</parameter>
+    </preview>
+</transition>

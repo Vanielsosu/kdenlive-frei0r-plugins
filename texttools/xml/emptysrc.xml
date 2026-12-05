@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE kpartgui>
+<generator tag="frei0r.emptysrc" id="frei0r.emptysrc" updateonduration="1">
+  <name>Empty Source</name>
+  <description>Generates a transparent or solid-color source clip for compositing.</description>
+  <author>Kdenlive frei0r text tools</author>
+  <parameter type="list" name="0" default="0" paramlist="0;1" paramlistdisplay="Transparent;Custom color">
+    <name>Mode</name>
+  </parameter>
+  <parameter type="color" name="1" default="0x3388ccff">
+    <name>Color</name>
+  </parameter>
+  <parameter type="constant" name="2" min="0" max="1" default="1.0" decimals="2">
+    <name>Opacity</name>
+  </parameter>
+</generator>

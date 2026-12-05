@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<group xmlns="https://www.kdenlive.org">
+  <effect tag="frei0r.typetext" id="frei0r.typetext" type="video">
+    <name>Typing Text</name>
+    <description>Animated typing text with 5 typing styles, 5 cursor styles and 3 blinking modes.</description>
+    <author>Kdenlive frei0r text tools</author>
+    <parameter type="animated" name="0" min="0" max="1000" factor="1000" default="0=0;%out=1">
+      <name>Typing progress</name>
+    </parameter>
+    <parameter type="list" name="1" default="0" paramlist="0;1;2;3;4" paramlistdisplay="Clean;Typewriter;Terminal;Handwriting;Comic">
+      <name>Typing style</name>
+    </parameter>
+    <parameter type="list" name="2" default="1" paramlist="0;1;2;3;4" paramlistdisplay="None;Block;Bar;Underscore;Hollow block">
+      <name>Cursor style</name>
+    </parameter>
+    <parameter type="list" name="3" default="1" paramlist="0;1;2" paramlistdisplay="Steady;Blink (1 Hz);Fast blink (2 Hz)">
+      <name>Cursor blink</name>
+    </parameter>
+    <parameter type="constant" name="4" min="0" max="1" default="0.5" decimals="2">
+      <name>Font size</name>
+    </parameter>
+    <parameter type="color" name="5" default="0xfff0c0ff">
+      <name>Text color</name>
+    </parameter>
+    <parameter type="color" name="6" default="0x000000ff">
+      <name>Background color</name>
+    </parameter>
+    <parameter type="constant" name="7" min="0" max="1" default="0.0" decimals="2">
+      <name>Background opacity</name>
+    </parameter>
+    <parameter type="constant" name="8" min="0" max="1" default="0.08" decimals="2">
+      <name>X position</name>
+    </parameter>
+    <parameter type="constant" name="9" min="0" max="1" default="0.42" decimals="2">
+      <name>Y position</name>
+    </parameter>
+    <parameter type="fontfamily" name="10" default="DejaVu Sans">
+      <name>Font</name>
+    </parameter>
+    <parameter type="keywords" name="11" default="Hello! I am typing this text live, one character at a time.&#10;The red cursor is blinking while I talk.">
+      <name>Text</name>
+    </parameter>
+  </effect>
+</group>
