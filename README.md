@@ -2,7 +2,7 @@
 
 Custom [frei0r](https://frei0r.dyne.org/) plugins for **Kdenlive** (and any MLT-based
 editor), built as one repository: **11 transitions**, **2 video effects** and
-**1 generator**. Everything installs into your home directory — no root required.
+**2 generators**. Everything installs into your home directory — no root required.
 
 Every plugin is a self-contained C frei0r plugin (`src/*.c`) plus a Kdenlive XML
 wrapper (`xml/*.xml`) that gives it a friendly name, description and controls in
@@ -39,9 +39,18 @@ scripts and detailed documentation.
 | Name | MLT service | Controls |
 |------|-------------|----------|
 | Empty Source | `frei0r.emptysrc` | mode (transparent / solid), color, opacity |
+| Typing Sound | `typenoise` (native MLT producer) | text (multiline), 5 synth styles, volume, recorded sample pack, variation seed, cursor clicks |
 
 An Empty Source clip is fully transparent by default; use it as a track filler or
 as a custom-color background.
+
+**Typing Sound** is not a frei0r plugin: it is a native MLT producer (`typenoise`)
+that generates synchronized typing clicks from the text you enter in its
+parameters, with an optional real mechanical-keyboard sample pack. It requires
+launching Kdenlive through the provided `kdenlive-typenoise` launcher (created by
+the install script), because a custom MLT producer repository cannot be injected
+into an already running Kdenlive. See [`typenoise/README.md`](typenoise/README.md)
+for the full guide.
 
 ## Requirements
 
@@ -51,6 +60,8 @@ as a custom-color background.
 - `gcc`, `make`, `pkg-config`
 - For the **Typing Text** effect only: cairo and pango **development** packages
   (`libcairo2-dev`, `libpango1.0-dev` on Debian/Ubuntu)
+- For the **Typing Sound** generator: MLT development headers
+  (`mlt-framework-7`), `libsndfile` and its headers (`libsndfile1-dev`)
 - For running the tests: `ffmpeg`, Python 3 + Pillow
 
 ## Build
@@ -75,13 +86,21 @@ This builds each pack (if needed) and installs:
 - `build/*.so` → `~/.frei0r-1/lib/` (picked up by MLT automatically)
 - transition wrappers → `~/.local/share/kdenlive/transitions/`
 - effect wrappers → `~/.local/share/kdenlive/effects/`
-- generator wrapper → `~/.local/share/kdenlive/generators/`
+- generator wrappers → `~/.local/share/kdenlive/generators/`
+- Typing Sound MLT producer → `~/.local/lib/mlt-7/libmlttypenoise.so`
+  (user-local MLT module repo: a symlink farm of the stock modules + our producer)
+- Typing Sound launcher → `~/.local/bin/kdenlive-typenoise` and the
+  "Kdenlive (Typing Sound)" application entry
 
 Then **restart Kdenlive**. To remove everything:
 
 ```bash
 ./uninstall-all.sh
 ```
+
+**Typing Sound note:** start Kdenlive via `kdenlive-typenoise` (or the
+"Kdenlive (Typing Sound)" menu entry). A plain `kdenlive` start will *not* see the
+generator, because only the launcher sets `MLT_REPOSITORY=$HOME/.local/lib/mlt-7`.
 
 ## Use in Kdenlive
 
@@ -91,14 +110,17 @@ Then **restart Kdenlive**. To remove everything:
   animate it from 0 % to 100 % over the transition duration.
 - **Effects** — open the **Effects** panel, search by name ("lag", "typing"),
   drag onto a clip. Typing Text is animated by keyframing *Typing progress*.
-- **Generator** — `Project → Add Media → Generators → Empty Source`.
+- **Generator** — `Project → Add Media → Generators → Empty Source` (placeholder/
+  matte) or `Typing Sound` (typing clicks synced to your text; launch via
+  `kdenlive-typenoise` and trim the generated audio clip to match your *Typing
+  Text* animation).
 
 ## Verify / test
 
 Each pack contains a full test harness plus `scripts/verify.sh`:
 
 ```bash
-for pack in transitions extras texttools; do
+for pack in transitions extras texttools typenoise; do
   ( cd "$pack" && bash scripts/verify.sh ) || exit 1
 done
 ```
@@ -114,6 +136,7 @@ directory. Individual test commands are described in each pack's README.
 ├── transitions/    # 10 frei0r MIXER2 transitions + XML wrappers + tests
 ├── extras/         # Meme Fire Circle transition + Lag Simulation effect
 ├── texttools/      # Empty Source generator + Typing Text effect
+├── typenoise/      # Typing Sound: native MLT audio producer + generator XML + sample packs
 ├── docs/           # Kdenlive UI screenshots
 ├── install-all.sh
 ├── uninstall-all.sh
@@ -143,6 +166,12 @@ Each pack subdirectory contains its own `README.md` (usage + parameter tables),
   `FREI0R_PATH="$PWD/build" melt …` (add `/usr/lib/frei0r-1` after a colon if
   you also need system plugins).
 
+- The **Typing Sound** pack is an MLT producer module (`typenoise/src/typenoise.c`
+  + `wavpack.c`) wrapped by a Kdenlive generator XML; Kdenlive needs
+  `MLT_REPOSITORY` set to the user module directory, which the
+  `kdenlive-typenoise` launcher does. Its test harness uses an MLT repository
+  symlink farm instead of `FREI0R_PATH`.
+
 See each pack's `SPEC.md` and README for per-parameter details, algorithms and
 known limitations.
 
@@ -158,6 +187,8 @@ Kdenlive UI evidence captured headlessly (Xvfb) in [`docs/`](docs):
 | `kdenlive-lag-simulation.png` | Lag Simulation in Effects |
 | `kdenlive-empty-source-generator.png` | Empty Source in Project → Add Media → Generators |
 | `kdenlive-typing-text-effect.png` | Typing Text in Effects |
+| `kdenlive-generators-typing-sound.png` | Typing Sound in Project → Add Media → Generators |
+| `kdenlive-typing-sound-dialog.png` | Typing Sound generator parameter dialog |
 
 ## License
 

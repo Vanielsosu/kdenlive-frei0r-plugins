@@ -17,8 +17,21 @@ if [ "$fail" -ne 0 ]; then
   echo "install-all: some packs failed (see above)." >&2
   exit 1
 fi
+echo "== typenoise: build + install (native MLT producer) =="
+if ! bash "$ROOT/typenoise/scripts/install.sh"; then
+  echo "!! install failed for typenoise" >&2
+  fail=1
+fi
+echo
+if [ "$fail" -ne 0 ]; then
+  echo "install-all: some packs failed (see above)." >&2
+  exit 1
+fi
 echo "install-all: done."
 echo "Installed into:"
 echo "  plugins : $HOME/.frei0r-1/lib"
 echo "  wrappers: $HOME/.local/share/kdenlive/{transitions,effects,generators}"
-echo "Restart Kdenlive to see the new transitions, effects and generator."
+echo "  MLT repo : $HOME/.local/lib/mlt-7"
+echo "  launcher : $HOME/.local/bin/kdenlive-typenoise"
+echo "Restart Kdenlive to see the new transitions, effects and generators."
+echo "NOTE: the Typing Sound generator needs Kdenlive launched via kdenlive-typenoise."

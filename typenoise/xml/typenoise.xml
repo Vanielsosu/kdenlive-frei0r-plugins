@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE kpartgui>
+<generator tag="typenoise" id="typenoise" type="audio;video" updateonduration="1">
+  <name>Typing Sound</name>
+  <description>Generates synchronized typing / mechanical keyboard sound from text, with 5 built-in synth styles and optional recorded keyboard sample packs. Place it on an audio track and trim it to the length of the typing animation it should accompany.</description>
+  <author>Kdenlive MLT plugins</author>
+  <parameter type="keywords" name="0" default="Hello! I am typing this text live, one character at a time.&#10;The red cursor is blinking while I talk.">
+    <name>Text</name>
+  </parameter>
+  <parameter type="list" name="1" default="clean" paramlist="clean;typewriter;terminal;handwriting;comic" paramlistdisplay="Clean;Typewriter;Terminal;Handwriting;Comic">
+    <name>Style</name>
+  </parameter>
+  <parameter type="constant" name="2" min="0" max="1" default="0.8" decimals="2">
+    <name>Volume</name>
+  </parameter>
+  <parameter type="keywords" name="3" default="">
+    <name>Sample pack (folder name or path; empty = built-in synth)</name>
+  </parameter>
+  <parameter type="constant" name="4" min="0" max="1" default="0.5" decimals="2">
+    <name>Variation seed</name>
+  </parameter>
+  <parameter type="constant" name="5" min="0" max="1" default="0.0" decimals="2">
+    <name>Cursor clicks</name>
+  </parameter>
+</generator>

@@ -13,5 +13,11 @@ for pack in $PACKS; do
   fi
   echo
 done
+echo "== typenoise: uninstall =="
+if ! bash "$ROOT/typenoise/scripts/uninstall.sh"; then
+  echo "!! uninstall failed for typenoise" >&2
+  fail=1
+fi
+echo
 [ "$fail" -ne 0 ] && { echo "uninstall-all: some packs failed (see above)." >&2; exit 1; }
 echo "uninstall-all: done."
