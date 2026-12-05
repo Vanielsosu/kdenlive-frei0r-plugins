@@ -238,3 +238,72 @@ launcher / stale module dir; no sound → volume/cursor/text; pack fallback), pr
    produces audible clicks (ffprobe/volumedetect) and the generator preview does not crash.
 4. `scripts/uninstall.sh` removes module+XML+launcher+desktop override, leaves sample packs, and melt no longer lists typenoise.
 5. Repo committed; (later) synced to the unified GitHub repo with install instructions.
+
+## 11. Recorder app (`recorder/`) — keyboard sample recording GUI
+
+Goal: a small native desktop app that makes recording the mechanical-keyboard sample pack easy: it
+captures one click per key/take from the microphone, trims and normalizes it, writes a pack-ready
+`<key>_<take>.wav` set into `samples/` (or any directory) and can run `tools/build_pack.py` at the end.
+The app must be usable with pipewire/pulse only (no extra Python packages beyond PyGObject/GTK3 and Python 3 stdlib).
+
+### 11.1 Files
+- `recorder/audio.py` — audio engine, **no GTK imports** (pure stdlib + subprocess):
+  - capture backend: spawn command from `--capture-cmd` or env `TYPENOISE_RECORDER_CAPTURE_CMD`, default
+    `parec --format=s16le --rate=48000 --channels=1 --raw` (+ `--device=<device>` when `--device` given);
+    read raw s16le mono 48 kHz from stdout in a daemon thread into a pre-roll ring buffer (default 300 ms).
+  - `RecorderEngine(ring_ms, post_ms, peak_dbfs)` with `start()`, `stop()`, `trigger()`, `level()` (0..1
+    current peak from last chunk), `save_sample(path)` → bool; on trigger it records `post_ms` more,
+    prepends the pre-roll, trims leading/trailing samples with |v| < 0.003 keeping 8 ms pad, normalizes
+    peak to `peak_dbfs` (−3 dBFS default), and writes **16-bit mono 48 kHz** WAV via `wave`.
+  - Thread-safe; `close()` must terminate the subprocess and join threads; no blocking GUI calls.
+  - A `stats` dict (chunks, dropped, last peak) for the UI.
+- `recorder/app.py` — GTK3 GUI (`gi.require_version("Gtk","3.0")` BEFORE importing; must run with
+  `GDK_BACKEND=x11` under Xvfb). CLI:
+  `--output DIR` (default `samples/` relative to repo root), `--keys` comma list
+  (default `a,b,c,…,z,0,1,…,9,space,enter,backspace`) or `--preset letters|alnum|full|hello`,
+  `--takes N` (default 2), `--pre-roll-ms`, `--post-roll-ms`, `--peak-dbfs`, `--capture-cmd`, `--device`,
+  `--pack-name`, `--no-build-button`, `--autostart` (start capture right after the window appears — used by the
+  headless Xvfb E2E test), `--check` (build widgets and exit 0 — used by tests), `--version`.
+  UI: header bar; left: scrollable key matrix (Gtk.Grid) with per-key take progress (`done/takes`) and a
+  highlight for the current key; right: big status label ("Press H now — take 1/2"), level meter
+  (Gtk.ProgressBar), buttons **Start/Pause**, **Redo last**, **Skip key**, **Delete last**, **Open folder**,
+  **Build pack…**; bottom settings row: takes spinbutton, output path button/entry, device entry, pack name.
+  Key handling: on key-press event while running and key matches the current target, trigger a sample; after
+  saving show "Saved H take 1 (peak −2.1 dBFS)", wait 350 ms cooldown, advance to next take/key. Special keys:
+  space/Return/BackSpace map to `space`/`enter`/`backspace`; ignore modifiers; Escape pauses; F5=Redo last;
+  F6=Skip key. Progress is persisted in `<output>/.recorder_state.json` (resume support).
+  Build pack button runs `sys.executable tools/build_pack.py --input <output> --output
+  <output>/../<pack-name> --name "<pack-name>"` (paths relative to repo root) and reports success/error in the UI.
+- `recorder/README.md` — short usage guide (also referenced from top README).
+- `tests/recorder/fake_capture.py` — deterministic capture command for tests: writes raw s16le mono 48 kHz
+  to stdout forever, with short 1 kHz decaying bursts every 120 ms (so any trigger window contains a click),
+  controlled by env/args (e.g. `--interval-ms 120 --freq 1000`).
+- `tests/recorder/test_audio_engine.py` — stdlib `unittest`: (1) engine with fake capture, trigger → one WAV,
+  48 kHz/1ch/16-bit, duration 0.65–0.85 s, peak within 0.55–0.78; (2) no trigger → no file; (3) trim test
+  with synthetic low-amplitude noise buffer → shorter file.
+- `tests/recorder/test_app_check.py` — runs `python3 recorder/app.py --check` under Xvfb and asserts exit 0 and
+  that the reported key count/matrix matches the CLI (app prints one line `CHECK OK keys=<n> takes=<n>`).
+- `tests/recorder/run_gui_test.sh` — Xvfb-based E2E: fresh display, isolated `HOME`/`XDG_*`, fake capture cmd,
+  launch app with `--keys "h,e,l,o" --takes 1 --output tests/out/recorder_samples --capture-cmd "python3
+  $PWD/tests/recorder/fake_capture.py"`, wait for window, focus it, `xdotool key h e l o`, wait, then assert
+  exactly h_0.wav..o_0.wav exist (48 kHz mono 16-bit, non-silent) and save a screenshot to
+  `tests/out/recorder_screenshot.png`; then quit with Escape/close and clean up. Exit 0 only when green.
+
+### 11.2 Install / README integration
+- `scripts/install.sh` additionally installs `~/.local/bin/kdenlive-record-samples` (a bash wrapper:
+  `exec python3 "<repo>/recorder/app.py" "$@"`) and a desktop entry
+  `~/.local/share/applications/org.kde.kdenlive-record-samples.desktop`
+  (`Name=Kdenlive Keyboard Sample Recorder`, `Exec=kdenlive-record-samples`), both removed by
+  `scripts/uninstall.sh`; `scripts/verify.sh` counts them (install must now show 6 files, uninstall 0).
+- Top-level `README.md`: new section "Recorder app (record your keyboard easily)" with the command
+  `kdenlive-record-samples`, workflow (record → `tools/build_pack.py` → set Sample pack parameter), and the
+  headless test command; add `recorder/` to the repo layout tree.
+- `tests/run_all.sh` adds `python3 -m unittest tests/recorder/test_audio_engine.py -v` (GUI test stays a
+  separate script `tests/recorder/run_gui_test.sh`, run by `scripts/verify.sh` when `Xvfb`/`xdotool` exist).
+
+### 11.3 Acceptance
+- `python3 recorder/app.py --help` and `--check` exit 0.
+- Engine unit tests green; GUI E2E green with a non-blank screenshot and 4 correct WAVs.
+- Build-pack button produces a valid pack (pack.json + keys) from recorded samples.
+- `bash scripts/verify.sh` → `VERIFY OK`; installed wrapper launches the app; no root needed; works with
+  pipewire and pulseaudio; no new pip dependencies.

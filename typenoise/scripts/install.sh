@@ -64,6 +64,28 @@ fi
 chmod 644 "$DESK"
 echo "[install] desktop entry: $DESK"
 
+# 6) Keyboard sample recorder: launcher wrapper + desktop entry.
+RECORD_BIN="$BIN/kdenlive-record-samples"
+cat > "$RECORD_BIN" <<EOF
+#!/usr/bin/env bash
+exec python3 "$PWD/recorder/app.py" "\$@"
+EOF
+chmod 755 "$RECORD_BIN"
+echo "[install] recorder launcher: $RECORD_BIN"
+
+REC_DESK="$APPS/org.kde.kdenlive-record-samples.desktop"
+cat > "$REC_DESK" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Kdenlive Keyboard Sample Recorder
+Comment=Record mechanical-keyboard samples for the Typing Sound generator
+Exec=kdenlive-record-samples
+Terminal=false
+Categories=AudioVideo;
+EOF
+chmod 644 "$REC_DESK"
+echo "[install] recorder desktop entry: $REC_DESK"
+
 cat <<EOF
 
 === Typing Sound installed ===
@@ -71,6 +93,10 @@ cat <<EOF
 Launch Kdenlive with the custom producer via either:
   * the command:            kdenlive-typenoise
   * the application menu:   "Kdenlive (Typing Sound)"
+
+Record keyboard samples via either:
+  * the command:            kdenlive-record-samples
+  * the application menu:   "Kdenlive Keyboard Sample Recorder"
 
 Generator XML:  $KDENLIVE_DATA/generators/typenoise.xml
 In Kdenlive add it via:  Add Media -> Generators -> Typing Sound

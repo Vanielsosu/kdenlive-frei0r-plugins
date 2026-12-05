@@ -44,16 +44,18 @@ FILES=(
     "$TESTHOME/.local/bin/kdenlive-typenoise"
     "$TESTHOME/.local/share/applications/org.kde.kdenlive-typenoise.desktop"
     "$TESTHOME/.local/lib/mlt-7/libmlttypenoise.so"
+    "$TESTHOME/.local/bin/kdenlive-record-samples"
+    "$TESTHOME/.local/share/applications/org.kde.kdenlive-record-samples.desktop"
 )
 PRESENT=0
 for f in "${FILES[@]}"; do
     [ -e "$f" ] && PRESENT=$((PRESENT + 1))
 done
-if [ "$PRESENT" != "4" ]; then
-    echo "FAIL: expected 4 installed files, found $PRESENT" >&2
+if [ "$PRESENT" != "6" ]; then
+    echo "FAIL: expected 6 installed files, found $PRESENT" >&2
     exit 1
 fi
-echo "[verify] simulated install: all 4 files present"
+echo "[verify] simulated install: all 6 files present"
 
 HOME="$TESTHOME" bash scripts/uninstall.sh > tests/out/uninstall.log 2>&1 || {
     echo "FAIL: simulated uninstall failed; log tail:" >&2
@@ -65,11 +67,19 @@ for f in "${FILES[@]}"; do
     [ -e "$f" ] && REMAINING=$((REMAINING + 1))
 done
 if [ "$REMAINING" != "0" ]; then
-    echo "FAIL: expected all 4 files removed, $REMAINING remain" >&2
+    echo "FAIL: expected all 6 files removed, $REMAINING remain" >&2
     exit 1
 fi
-echo "[verify] simulated uninstall: all 4 files removed"
+echo "[verify] simulated uninstall: all 6 files removed"
 
 rm -rf "$TESTHOME"
+
+# GUI E2E only when the headless X tooling is available.
+if command -v Xvfb >/dev/null 2>&1 && command -v xdotool >/dev/null 2>&1; then
+    echo "[verify] running recorder GUI test (Xvfb)..."
+    bash tests/recorder/run_gui_test.sh
+else
+    echo "[verify] skipping GUI test (Xvfb/xdotool not available)"
+fi
 
 echo "VERIFY OK"

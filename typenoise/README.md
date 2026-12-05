@@ -17,6 +17,9 @@ plugin rather than a frei0r effect, because frei0r is video-only and cannot emit
   sound machine-gun identical.
 - **Recorded sample-pack support** — per-key takes with random selection between takes, automatic
   resampling/downmixing, and automatic fallback to the built-in synth for missing keys or a missing pack.
+- **Keyboard sample recorder app** (`recorder/`) — a GTK3 GUI that captures one click per key/take from
+  your microphone (PipeWire/PulseAudio), trims/normalizes it and writes a pack-ready WAV set; see
+  [Recorder app](#recorder-app--record-your-keyboard-easily) below.
 - **6 generator parameters**: Text, Style, Volume, Sample pack, Variation seed, Cursor clicks.
 - **User-local install** — no root required; everything lands under `~/.local` and is loaded via
   launch-time environment only.
@@ -116,6 +119,29 @@ Then set generator parameter **3 (Sample pack)** to `my-keyboard` (resolved unde
 dir) or to the absolute path of the pack directory. If the pack is missing, empty or unreadable, the
 generator silently falls back to the built-in synth — nothing breaks.
 
+## Recorder app — record your keyboard easily
+
+The repo ships a small GTK3 GUI that turns recording a sample pack into a one-key-at-a-time exercise:
+press **Start**, hit the highlighted key, and each click is captured (raw mono 48 kHz via `parec`, so
+PipeWire and PulseAudio both work), trimmed, normalized and saved as `<key>_<take>.wav`.
+
+Launch it via either:
+
+```sh
+kdenlive-record-samples          # after ./scripts/install.sh (also in the app menu)
+python3 recorder/app.py          # straight from the repo
+```
+
+Workflow: record your takes → build a pack with `tools/build_pack.py` (the **Build pack…** button does
+this for you) → set the generator's **Sample pack** parameter to the pack name or path. Usage details,
+presets and troubleshooting: [`recorder/README.md`](recorder/README.md).
+
+Headless end-to-end test (Xvfb + xdotool, no display needed):
+
+```sh
+bash tests/recorder/run_gui_test.sh   # expected tail: GUI TEST PASSED
+```
+
 ## Testing
 
 ```sh
@@ -193,7 +219,9 @@ src/               typenoise.c, wavpack.c/.h, synth.c/.h
 xml/               typenoise.xml — Kdenlive generator wrapper
 scripts/           install.sh, uninstall.sh, verify.sh, kdenlive-typenoise launcher
 tests/             run_all.sh, render_audio_test.sh, check_audio.py, test_xml.py, test_pack.py, params.json
+tests/recorder/    fake_capture.py, test_audio_engine.py, test_app_check.py, run_gui_test.sh
 tools/             build_pack.py — raw recordings → sample pack
+recorder/          app.py (GTK3 GUI), audio.py (capture engine), README.md
 samples/           recording guide + example raw takes
 ```
 

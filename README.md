@@ -1,8 +1,9 @@
 # Kdenlive frei0r Plugin Pack
 
 Custom [frei0r](https://frei0r.dyne.org/) plugins for **Kdenlive** (and any MLT-based
-editor), built as one repository: **11 transitions**, **2 video effects** and
-**2 generators**. Everything installs into your home directory — no root required.
+editor), built as one repository: **11 transitions**, **2 video effects**,
+**2 generators** and a **keyboard-sample recorder app**. Everything installs into
+your home directory — no root required.
 
 Every plugin is a self-contained C frei0r plugin (`src/*.c`) plus a Kdenlive XML
 wrapper (`xml/*.xml`) that gives it a friendly name, description and controls in
@@ -52,6 +53,16 @@ the install script), because a custom MLT producer repository cannot be injected
 into an already running Kdenlive. See [`typenoise/README.md`](typenoise/README.md)
 for the full guide.
 
+**Keyboard Sample Recorder** (`recorder/`) is a small GTK3 app that makes
+recording your own mechanical-keyboard sample pack easy: pick the keys, press
+**Start**, hit each highlighted key and every click is captured from your
+microphone through PipeWire/PulseAudio, trimmed, normalized and saved as a
+pack-ready 48 kHz mono 16-bit WAV set. Launch it with
+`kdenlive-record-samples` (or `python3 recorder/app.py`), then build the pack with
+`python3 tools/build_pack.py --input samples --output samples/my-keyboard --name
+my-keyboard` and set generator parameter **3 (Sample pack)** to `my-keyboard`. See
+[`typenoise/recorder/README.md`](typenoise/recorder/README.md).
+
 ## Requirements
 
 - Linux (x86_64 or aarch64)
@@ -62,6 +73,9 @@ for the full guide.
   (`libcairo2-dev`, `libpango1.0-dev` on Debian/Ubuntu)
 - For the **Typing Sound** generator: MLT development headers
   (`mlt-framework-7`), `libsndfile` and its headers (`libsndfile1-dev`)
+- For the **Keyboard Sample Recorder**: Python 3 + PyGObject/GTK3
+  (`python3-gi`, `gir1.2-gtk-3.0` on Debian/Ubuntu) and `parec`
+  (PipeWire/PulseAudio); `Xvfb` + `xdotool` only for the headless GUI test
 - For running the tests: `ffmpeg`, Python 3 + Pillow
 
 ## Build
@@ -91,6 +105,8 @@ This builds each pack (if needed) and installs:
   (user-local MLT module repo: a symlink farm of the stock modules + our producer)
 - Typing Sound launcher → `~/.local/bin/kdenlive-typenoise` and the
   "Kdenlive (Typing Sound)" application entry
+- Keyboard sample recorder → `~/.local/bin/kdenlive-record-samples` and the
+  "Kdenlive Keyboard Sample Recorder" application entry
 
 Then **restart Kdenlive**. To remove everything:
 
@@ -114,6 +130,12 @@ generator, because only the launcher sets `MLT_REPOSITORY=$HOME/.local/lib/mlt-7
   matte) or `Typing Sound` (typing clicks synced to your text; launch via
   `kdenlive-typenoise` and trim the generated audio clip to match your *Typing
   Text* animation).
+- **Recorder** — run `kdenlive-record-samples` (or
+  `python3 typenoise/recorder/app.py`), press **Start**, hit each highlighted key
+  once per take, then press **Build pack** (or run `tools/build_pack.py`). The
+  app resumes an interrupted session from `<output>/.recorder_state.json` and uses
+  `parec` by default — pass `--device <source>` if the default microphone is not
+  the one you want.
 
 ## Verify / test
 
@@ -127,7 +149,9 @@ done
 
 `verify.sh` builds the plugins, checks `melt` registration, runs render probes
 and pixel assertions, and simulates install/uninstall into a temporary home
-directory. Individual test commands are described in each pack's README.
+directory. For `typenoise/` it also installs the Typing Sound producer, runs the
+generator render harness and (when `Xvfb`/`xdotool` exist) the recorder GUI E2E
+test. Individual test commands are described in each pack's README.
 
 ## Repository layout
 
@@ -137,6 +161,7 @@ directory. Individual test commands are described in each pack's README.
 ├── extras/         # Meme Fire Circle transition + Lag Simulation effect
 ├── texttools/      # Empty Source generator + Typing Text effect
 ├── typenoise/      # Typing Sound: native MLT audio producer + generator XML + sample packs
+│                   #   recorder/ GTK3 keyboard-sample recorder (app.py, audio.py)
 ├── docs/           # Kdenlive UI screenshots
 ├── install-all.sh
 ├── uninstall-all.sh
@@ -189,6 +214,7 @@ Kdenlive UI evidence captured headlessly (Xvfb) in [`docs/`](docs):
 | `kdenlive-typing-text-effect.png` | Typing Text in Effects |
 | `kdenlive-generators-typing-sound.png` | Typing Sound in Project → Add Media → Generators |
 | `kdenlive-typing-sound-dialog.png` | Typing Sound generator parameter dialog |
+| `kdenlive-recorder-app.png` | Keyboard Sample Recorder GUI after recording 4 keys (headless Xvfb E2E) |
 
 ## License
 

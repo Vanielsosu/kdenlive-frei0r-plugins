@@ -5,6 +5,8 @@ set -e
 rm -f "$HOME/.local/share/kdenlive/generators/typenoise.xml"
 rm -f "$HOME/.local/bin/kdenlive-typenoise"
 rm -f "$HOME/.local/share/applications/org.kde.kdenlive-typenoise.desktop"
+rm -f "$HOME/.local/bin/kdenlive-record-samples"
+rm -f "$HOME/.local/share/applications/org.kde.kdenlive-record-samples.desktop"
 rm -f "$HOME/.local/lib/mlt-7/libmlttypenoise.so"
 
 # Remove the sample-pack dir only if it is empty (user packs are kept).
