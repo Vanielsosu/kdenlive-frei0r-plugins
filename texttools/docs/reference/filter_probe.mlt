@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Known-good MLT template for a frei0r FILTER (effect), verified on this host with
+     frei0r.lagsim: 36 input frames -> exactly 36 output frames.
+     IMPORTANT: MLT resolves a relative `resource` against the current working directory.
+     Always replace __ASSET__ with an ABSOLUTE path, e.g.
+         ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+         sed "s|__ASSET__|$ROOT/tests/assets/a.mp4|" docs/reference/filter_probe.mlt > tests/out/lagsim/none.mlt
+     `out` of producer/playlist/tractor/filter is inclusive: out="35" means 36 frames.
+     Put filter properties `0`,`1`,`2` for the free0r parameter indexes. -->
+<mlt LC_NUMERIC="C" version="7.42.0" title="filterprobe">
+  <profile frame_rate_num="24" frame_rate_den="1" display_aspect_num="4" display_aspect_den="3" sample_aspect_num="1" sample_aspect_den="1" width="320" height="240" progressive="1" colorspace="601"/>
+  <producer id="producer0" in="0" out="35">
+    <property name="resource">__ASSET__</property>
+    <property name="mlt_service">avformat</property>
+  </producer>
+  <playlist id="playlist0"><entry producer="producer0" in="0" out="35"/></playlist>
+  <tractor id="tractor0" in="0" out="35">
+    <track producer="playlist0"/>
+    <filter id="filter0" mlt_service="frei0r.lagsim" in="0" out="35" track="0">
+      <property name="0">0.0</property>
+      <property name="1">0.0</property>
+      <property name="2">0.0</property>
+    </filter>
+  </tractor>
+</mlt>

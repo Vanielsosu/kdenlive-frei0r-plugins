@@ -2,9 +2,9 @@
 <!DOCTYPE kpartgui>
 <generator tag="frei0r.emptysrc" id="frei0r.emptysrc" updateonduration="1">
   <name>Empty Source</name>
-  <description>Generates a transparent or solid-color source clip for compositing.</description>
+  <description>Generates a transparent, solid-color or checkerboard-preview source clip for compositing and effect preview.</description>
   <author>Kdenlive frei0r text tools</author>
-  <parameter type="list" name="0" default="0" paramlist="0;1" paramlistdisplay="Transparent;Custom color">
+  <parameter type="list" name="0" default="0" paramlist="0;1;2" paramlistdisplay="Transparent;Custom color;Checkerboard preview">
     <name>Mode</name>
   </parameter>
   <parameter type="color" name="1" default="0x3388ccff">

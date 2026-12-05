@@ -277,3 +277,77 @@ Render each; extract frames 0,6,12,18,24,30,35 as `tests/out/typing/<name>_<n>.p
 5. XML wrappers load in Kdenlive: Empty Source listed under Project → Generators; Typing Text under Effects (verified by Lead in headless Kdenlive).
 6. No compiler warnings; no TODO/FIXME markers; scripts executable (755), XML/README 644.
 7. Final report from worker: file list + line counts, exact PASS/OK lines, deviations with reasons.
+
+## 9. Fix round 2 — user-reported issues (authoritative; supersedes conflicting text above)
+
+Source: user report after using the installed pack in Kdenlive (m01149): (1) cursor drawn one text-height ABOVE the line, (2) no typing sound, (3) wants text alignment, (4) transparent Empty Source makes effects invisible. Implement ALL of the following via orchestration delegation; do not re-architect.
+
+### 9.1 Typing Text cursor geometry fix (`src/typetext.c`)
+
+Root cause (verified by Lead): `pango_layout_get_cursor_pos()` returns the strong rectangle already positioned with `strong.y` = TOP of the cursor box; current code does `ctop = oy + strong.y/PANGO_SCALE - size_px`, lifting the cursor by one font size.
+
+Required implementation:
+- `cx = ox + strong.x / PANGO_SCALE` (caret x, unchanged).
+- `ctop = oy + strong.y / PANGO_SCALE`; `ch = (strong.height > 0) ? (int)lround(strong.height / (double)PANGO_SCALE) : (int)(size_px * 1.25)`.
+- Keep the existing frame clamping (cx within [0,W-1], ctop within [0,H-1], right <= W, bottom <= H, skip degenerate rects).
+- All cursor styles must use `ctop`/`ch` for vertical placement/height: Block = filled rect(cx, ctop, w_block, ch); Bar = rect(cx, ctop, max(2,size_px*0.08), ch); Underscore = rect(cx, ctop + ch - h_under, w_under, h_under) with h_under=max(3,size_px*0.08), w_under=size_px*0.55; Hollow block = 2 px outline rect(cx, ctop, w_block, ch); None = nothing. Do NOT change the style widths/colors.
+- Proof required in the delegation report: render a 320x240 and a 1920x1080 MLT frame with `text="Latency"`, progress=1.0 (property 0 = 1.0), cursor=1 (block), size=0.5, x=0.08, y=0.42; save `tests/out/fixproof_typetext_320.png` and `tests/out/fixproof_typetext_1080.png` and report the text-ink bbox, white-cursor bbox, and their vertical overlap fraction. Requirement: cursor bbox vertical overlap with text ink bbox >= 0.5 * cursor height, and cursor bbox must NOT be entirely above the ink bbox.
+
+### 9.2 Typing Text alignment parameters (`src/typetext.c`, `xml/typetext.xml`)
+
+- `num_params` becomes **14**; plugin info `major_version = 1`, `minor_version = 1`.
+- New params (append at END so indices 0–11 stay stable):
+  - 12 `align_h`: DOUBLE list, 0 = Left (default), 1 = Center, 2 = Right.
+  - 13 `align_v`: DOUBLE list, 0 = Top (default), 1 = Middle, 2 = Bottom.
+  - `f0r_get_param_info`: names "aligh_h" → USE EXACTLY `"align_h"` and `"align_v"`; type F0R_PARAM_DOUBLE.
+  - `f0r_set_param_value` / `f0r_get_param_value` handle indices 12 and 13 (store doubles, clamp 0..2 at render time).
+- Position math replaces the current ox/oy lines:
+  - `slackX = W - text_w; if (slackX < 0) slackX = 0;`
+  - `x = clamp(param 8, 0, 1)`; halign 0 → `ox = x * slackX`; 1 → `ox = slackX * 0.5`; 2 → `ox = slackX - x * slackX`.
+  - `slackY = H - text_h; if (slackY < 0) slackY = 0;`
+  - `y = clamp(param 9, 0, 1)`; valign 0 → `oy = y * slackY`; 1 → `oy = slackV * 0.5` (typo: `slackY * 0.5`); 2 → `oy = slackY - y * slackY`.
+  - Alignment must be recomputed each frame from the cached layout extents (do not cache ox/oy).
+- XML: keep existing params 0–11 byte-identical, then append:
+  `<parameter type="list" name="12" default="0" paramlist="0;1;2" paramlistdisplay="Left;Center;Right"><name>Horizontal alignment</name></parameter>`
+  `<parameter type="list" name="13" default="0" paramlist="0;1;2" paramlistdisplay="Top;Middle;Bottom"><name>Vertical alignment</name></parameter>`
+  (XML declaration/indentation style consistent with the existing file.)
+- Rendering with defaults must be visually identical to before (left/top formulas preserved).
+
+### 9.3 Empty Source checkerboard preview mode (`src/emptysrc.c`, `xml/emptysrc.xml`)
+
+Problem: transparent mode (mode 0) writes RGBA (0,0,0,0); color/blur effects cannot create visible RGB from nothing, so users think effects are broken.
+
+- `num_params` stays 3. Mode semantics: 0 = fully transparent (unchanged: all zero RGBA), 1 = solid color (unchanged: straight color×opacity RGB, alpha=opacity), **2 = checkerboard preview** (new): opaque checkerboard pattern so effects are visible while editing.
+- Mode 2 pixel rule: `cell = 16` px square; `dark = color * 0.30`; `light = mix(color, white, 0.35)`; pick light when `((x/cell) + (y/cell)) & 1`, else dark; alpha = 255 (opaque; ignore opacity for mode 2? No — keep alpha = opacity so it can still be faded: RGB straight, alpha = (int)(clamp(opacity)*255+0.5); if user wants opaque, default opacity=1 gives 255).
+- XML: parameter 0 `paramlist="0;1;2"`, `paramlistdisplay="Transparent;Custom color;Checkerboard preview"`, description mention 3 modes.
+- README: document that transparent mode is for keys/overlays (invisible RGB by design), checkerboard mode for previewing effects; include a note that compositing a transparent generator over lower tracks works via alpha.
+
+### 9.4 Typing sound companion tool (`tools/typing_sound.py`)
+
+Constraint: the frei0r API is VIDEO-ONLY — a video filter cannot emit audio. Do NOT attempt to add audio to the frei0r plugins. Provide a standalone companion tool (Python 3, stdlib only: `argparse`, `math`, `struct`, `wave`, `random`, `sys`):
+
+- CLI: `python3 tools/typing_sound.py --text "Hello" --fps 25 --start-frame 0 --end-frame 60 --style 0 --volume 0.5 --sample-rate 48000 -o typing.wav`; also `--chars N` alternative to `--text`; `--style 0..4` names: 0 clean, 1 typewriter, 2 terminal, 3 handwriting, 4 comic; `--list-styles` prints the five names and exits 0.
+- Timing model identical to Typing Text: char reveal frame `f` where `n_visible(f) = floor(clamp((f-start)/max(1,end-start),0,1)*chars + 0.5)`; click at every frame where `n_visible` increases, at time `t = f/fps`; total WAV duration = `(end_frame)/fps + 0.25` s tail.
+- Synthesis per style (mono 16-bit PCM, sample rate default 48000): short transient (6–25 ms) with exponential decay; style timbres: clean = soft filtered noise click; typewriter = sharp noise + 180 Hz thump; terminal = short square/sine beep at ~1 kHz; handwriting = low-level high-passed scratch noise; comic = chirpy upward sine pop. Mix to avoid clipping; final peak normalize to `--volume` (0..1, default 0.5) with limiter.
+- Output: valid RIFF/WAVE, mono, chosen rate, 16-bit; print a one-line summary `typing_sound.py: wrote <path> (<seconds> s, <rate> Hz, <clicks> clicks, style <name>)`.
+- `tests/test_typing_sound.py` (stdlib only): (a) `--list-styles` exits 0 and lists 5 styles; (b) generate 320x240-irrelevant WAV for text "Hello, world!" 25 fps frames 0..40, style 0 and style 1 → assert RIFF/WAVE header, sample rate 48000, channels 1, sampwidth 2, duration within 0.05 s of expected; (c) transient count == 13 chars ±0 (detect local peaks above 0.15×max separated by >= 2 ms); (d) assert peak <= 1.0 and file non-silent. Prints `OK: typing sound tool validated`.
+- README section "Typing sound (companion)": explains why the effect is silent by design (frei0r video-only), how to generate a WAV and place it on an audio track at the same clip start, example commands for 5 styles, note alignment is manual (audio track offset = clip start).
+- Makefile: add a `test-sound` convenience target? Not required; tests/run_all.sh must run `python3 tests/test_typing_sound.py`.
+
+### 9.5 Test harness updates
+
+- `tests/params.json`: typetext params list gains entries `{index:12,name:"align_h",label:"Horizontal alignment",default:0}`, `{index:13,name:"align_v",label:"Vertical alignment",default:0}`; emptysrc mode param list note updated (3 modes; keep schema).
+- `tests/render_test_typing.sh`: add variant `aligned` with `12=1,13=1` (center/middle) and render frames 0/18/35 as usual (plus plain reference). Keep existing 6 variants.
+- `tests/check_typing_frames.py`: add (a) new variant coverage assertion `cov(aligned_18) > 0`; (b) CURSOR POSITION assertion for `full_18`: classify text-color-ish pixels (near `0xfff0c0`, tolerance: r>170,g>170,b>80 and not white) → bbox T; white cursor pixels (r,g,b all >= 240) → bbox C; require `C` non-empty, vertical overlap `max(0, min(T.bottom,C.bottom)-max(T.top,C.top)) >= 0.5*(C.bottom-C.top)`; print measured values. This catches the reported cursor bug.
+- `tests/test_xml.py`: update expectations for typetext (now 14 params, first still animated `0`, remaining doubles `1`..`13`, two new list params optional — adapt its type/model checks; keep validating tag/id/type/name/description/author and animated param 0).
+- `tests/run_all.sh`: run `python3 tests/test_typing_sound.py` and count 3 artifacts: Empty Source, Typing Text, Typing Sound; keep `ALL TESTS PASSED (3/3 artifacts)`.
+- `README.md`: parameter tables for Typing Text extended to 14 rows (add Horizontal alignment / Vertical alignment with value meanings), Empty Source mode table now 3 rows, new "Typing sound (companion)" section, test list updated.
+- `docs/`: optional but preferred: save the fixed cursor proof images as `docs/typetext-cursor-fixed.png` (1920x1080 frame).
+
+### 9.6 Acceptance for this fix round
+
+- `make` from clean: zero warnings, both .so built.
+- `bash tests/run_all.sh` → `ALL TESTS PASSED (3/3 artifacts)` (sources: Empty Source, Typing Text, Typing Sound).
+- `bash scripts/verify.sh` → `VERIFY OK` (after scripts updated only if needed).
+- Cursor proof numbers show vertical overlap >= 0.5 and cursor NOT entirely above text; alignment variant renders centered.
+- Kdenlive GUI (after reinstall): Typing Text effect dialog shows 14 parameters incl. "Horizontal alignment"/"Vertical alignment"; Empty Source generator mode dropdown offers 3 modes.

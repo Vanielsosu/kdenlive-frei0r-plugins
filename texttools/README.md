@@ -5,8 +5,8 @@ generators/effects:
 
 | Artifact | Type | What it does |
 |---|---|---|
-| **Empty Source** (`frei0r.emptysrc`) | Generator (frei0r SOURCE) | Generates a fully transparent or solid-color source clip for compositing over/under other clips. Mode, color and opacity parameters. |
-| **Typing Text** (`frei0r.typetext`) | Effect (frei0r FILTER) | Overlays animated "typing" text on a clip: 5 typing styles, 5 cursor styles, 3 blink modes, font/color/position controls, keyframe-animatable progress. 12 parameters. |
+| **Empty Source** (`frei0r.emptysrc`) | Generator (frei0r SOURCE) | Generates a fully transparent, solid-color or checkerboard-preview source clip for compositing over/under other clips. Mode, color and opacity parameters. |
+| **Typing Text** (`frei0r.typetext`) | Effect (frei0r FILTER) | Overlays animated "typing" text on a clip: 5 typing styles, 5 cursor styles, 3 blink modes, font/color/position/alignment controls, keyframe-animatable progress. 14 parameters. |
 
 Both are built from C sources against the frei0r SDK headers and rendered
 with **cairo + pango** (Typing Text). They register with MLT/Kdenlive as
@@ -49,7 +49,8 @@ installing, **restart Kdenlive**: Empty Source appears under
 2. **Project panel → Generators → Empty Source**; drag it onto a timeline
    track above your footage.
 3. In the Effect/Composer panel set:
-   - **Mode**: `Transparent` (fully empty clip) or `Custom color`.
+   - **Mode**: `Transparent` (fully empty clip), `Custom color` or
+     `Checkerboard preview`.
    - **Color**: the fill color used in Custom color mode.
    - **Opacity**: 0..1 alpha multiplier for the solid mode (e.g. 0.5 gives a
      50% blend with the clip underneath).
@@ -77,9 +78,14 @@ installing, **restart Kdenlive**: Empty Source appears under
 
 | # | Parameter | Type | Range / values | Default | Meaning |
 |---|---|---|---|---|---|
-| 0 | Mode | list | Transparent (0) / Custom color (1) | Transparent | 0 = fully transparent frame; 1 = solid fill |
+| 0 | Mode | list | Transparent (0) / Custom color (1) / Checkerboard preview (2) | Transparent | 0 = fully transparent frame; 1 = solid fill; 2 = checkerboard preview |
 | 1 | Color | color | any RGBA | `#3388cc` | Fill color in Custom color mode (alpha ignored by MLT) |
 | 2 | Opacity | double | 0..1 | 1.0 | Alpha multiplier for the solid fill |
+
+Transparent mode writes invisible RGB pixels by design — that is what makes
+the clip usable as a key/overlay spacer. If you want to *see* the effect in
+the preview, switch Mode to `Checkerboard preview`; use Transparent mode for
+keys and overlays.
 
 ### Typing Text (`frei0r.typetext`)
 
@@ -97,6 +103,36 @@ installing, **restart Kdenlive**: Empty Source appears under
 | 9 | Y position | double | 0..1 | 0.42 | Top edge at `y * (height - text_height)` |
 | 10 | Font | font family | any installed family | DejaVu Sans | Empty string = use the style preset's font |
 | 11 | Text | keywords | multi-line string | "Hello! I am typing…" | The text to type out |
+| 12 | Horizontal alignment | list | Left (0) / Center (1) / Right (2) | Left | Where the text block sits horizontally inside the free space; Left keeps the old X-position behavior |
+| 13 | Vertical alignment | list | Top (0) / Middle (1) / Bottom (2) | Top | Where the text block sits vertically inside the free space; Top keeps the old Y-position behavior |
+
+The alignment parameters control where the whole text block is placed inside
+the free space of the frame. `Left`/`Top` reproduce the classic X/Y position
+behavior; `Center`/`Middle` center the block, and `Right`/`Bottom` push it to
+the opposite edge.
+
+## Typing sound (companion)
+
+The frei0r API is **video-only**: a frei0r filter cannot emit audio, so the
+Typing Text effect is silent by design. To add typing sounds, use the
+companion generator `tools/typing_sound.py`, which writes a WAV whose click
+timing matches the effect's progress keyframes (one click per character,
+spread evenly over the animated frames).
+
+```bash
+# Clean style, 25 fps, text typed out over frames 0..60:
+python3 tools/typing_sound.py --text "Hello, world!" --fps 25 --end-frame 60 --style 0 -o typing_clean.wav
+python3 tools/typing_sound.py --text "Hello, world!" --fps 25 --end-frame 60 --style 1 -o typing_typewriter.wav   # typewriter
+python3 tools/typing_sound.py --text "Hello, world!" --fps 25 --end-frame 60 --style 2 -o typing_terminal.wav     # terminal
+python3 tools/typing_sound.py --text "Hello, world!" --fps 25 --end-frame 60 --style 3 -o typing_handwriting.wav  # handwriting
+python3 tools/typing_sound.py --text "Hello, world!" --fps 25 --end-frame 60 --style 4 -o typing_comic.wav        # comic
+python3 tools/typing_sound.py --list-styles   # print the five style names and exit
+```
+
+Use `--chars N` instead of `--text` if you only know the character count.
+Then place the WAV on an audio track in Kdenlive with its **clip start aligned
+to the text clip start** (and the same duration as the animated progress), so
+the clicks land on the typed characters.
 
 ## How it works
 
@@ -131,6 +167,9 @@ installing, **restart Kdenlive**: Empty Source appears under
 - Parameter defaults for strings (Font, Text) are set by the Kdenlive XML
   wrapper; raw `melt` probes that do not load the wrapper must set property
   `"11"` (Text) explicitly or the effect draws nothing.
+- The Typing Text effect is **silent** — frei0r filters cannot produce audio.
+  Use the companion `tools/typing_sound.py` WAV generator instead (see
+  [Typing sound (companion)](#typing-sound-companion)).
 
 ## Testing
 
@@ -140,8 +179,11 @@ bash scripts/verify.sh  # build + melt registration + run_all + install/uninstal
 ```
 
 The harness renders test clips with `melt` and asserts exact pixels with
-Python/Pillow. When probing the plugins manually, point MLT at the build
-directory:
+Python/Pillow, validates both XML wrappers against `tests/params.json`, and
+runs the typing-sound tool's own test. Three artifacts are covered: Empty
+Source, Typing Text and the Typing Sound companion tool; a successful run
+ends with `ALL TESTS PASSED (3/3 artifacts)`. When probing the plugins
+manually, point MLT at the build directory:
 
 ```bash
 FREI0R_PATH="$PWD/build" melt -query producers   # must list frei0r.emptysrc
@@ -165,6 +207,12 @@ appear and then disappear.
 - **Install needs no root** — everything goes into `$HOME`; if you want a
   system-wide install, copy the `.so` files to `/usr/lib/frei0r-1/` and the
   XML wrappers to the Kdenlive share directories yourself.
+- **Cursor drawn away from the text** — fixed in this round: the caret is now
+  positioned right after the last visible character and clamped to the frame;
+  `tests/check_typing_frames.py` asserts cursor/text overlap on rendered
+  frames, so regressions fail the harness.
+- **No typing sound from the effect** — expected: frei0r is video-only. Use
+  `tools/typing_sound.py` to generate a companion WAV (see above).
 
 ## Project layout
 
@@ -175,6 +223,7 @@ src/frei0r_common.h   Shared frei0r helpers (clamp, pack, hash)
 xml/emptysrc.xml      Kdenlive generator wrapper
 xml/typetext.xml      Kdenlive effect wrapper
 tests/                Render + pixel-assertion harness, XML checks
+tools/typing_sound.py Typing-sound companion WAV generator (pure Python)
 scripts/              install.sh / uninstall.sh / verify.sh
 Makefile              Builds both .so into build/
 ```

@@ -40,5 +40,11 @@
     <parameter type="keywords" name="11" default="Hello! I am typing this text live, one character at a time.&#10;The red cursor is blinking while I talk.">
       <name>Text</name>
     </parameter>
+    <parameter type="list" name="12" default="0" paramlist="0;1;2" paramlistdisplay="Left;Center;Right">
+      <name>Horizontal alignment</name>
+    </parameter>
+    <parameter type="list" name="13" default="0" paramlist="0;1;2" paramlistdisplay="Top;Middle;Bottom">
+      <name>Vertical alignment</name>
+    </parameter>
   </effect>
 </group>

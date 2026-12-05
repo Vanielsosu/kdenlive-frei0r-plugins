@@ -65,7 +65,7 @@ def main():
     frames = {}
     names = ["ramp_0", "ramp_6", "ramp_12", "ramp_30", "ramp_35",
              "full_18", "style2_18", "style4_18", "cursor0_18",
-             "blink_6", "blink_18"]
+             "blink_6", "blink_18", "aligned_18"]
     plains = {n: load("plain_%d" % n) for n in (6, 18, 30)}
     for name in names:
         frames[name] = load(name)
@@ -82,6 +82,11 @@ def main():
     cov_ramp_0 = cov(frames["ramp_0"], plains[6])  # plain_0 not extracted; use nearest
     cov_ramp_12 = cov(frames["ramp_12"], plains[18])
     cov_full_18 = cov(frames["full_18"], plains[18])
+    cov_aligned = cov(frames["aligned_18"], plains[18])
+
+    if not (cov_aligned > 300):
+        print("FAIL: aligned variant cov(aligned_18)=%d !> 300" % cov_aligned)
+        sys.exit(1)
 
     if not (cov_ramp_6 < 0.6 * cov_ramp_30):
         print("FAIL: typing growth cov(ramp_6)=%d !< 0.6*cov(ramp_30)=%.1f"
@@ -120,6 +125,55 @@ def main():
               "top-left-40%% pixels differing from plain > 20 = %d <= 20"
               % (d_blink, blink_region))
         sys.exit(1)
+
+    # Cursor position: at frame 18 (progress 1.0, blink mode 0 steady) the
+    # block cursor must be visible and vertically overlap the text bbox.
+    f = frames["full_18"]
+    p = plains[18]
+    fp = f.tobytes()
+    pp = p.tobytes()
+    text_pts = []
+    white_pts = []
+    for i in range(0, len(fp), 3):
+        r, g, b = fp[i], fp[i + 1], fp[i + 2]
+        pr, pg, pb = pp[i], pp[i + 1], pp[i + 2]
+        d = max(abs(r - pr), abs(g - pg), abs(b - pb))
+        if d <= 60:
+            continue
+        x = (i // 3) % 320
+        y = (i // 3) // 320
+        if r >= 245 and g >= 245 and b >= 245:
+            white_pts.append((x, y))
+        elif 170 <= r <= 252 and 150 <= g <= 215 and b >= 225:
+            text_pts.append((x, y))
+
+    def bbox(pts):
+        return (min(x for x, _ in pts), min(y for _, y in pts),
+                max(x for x, _ in pts) + 1, max(y for _, y in pts) + 1)
+
+    if not white_pts:
+        print("FAIL: cursor position: no white cursor pixels in full_18 "
+              "(block cursor must be visible at progress 1.0, blink steady)")
+        sys.exit(1)
+    if not text_pts:
+        print("FAIL: cursor position: no text-colored pixels in full_18")
+        sys.exit(1)
+
+    tb = bbox(text_pts)
+    cb = bbox(white_pts)
+    overlap = max(0, min(tb[3], cb[3]) - max(tb[1], cb[1]))
+    ch = cb[3] - cb[1]
+    if not (ch > 0 and overlap >= 0.5 * ch):
+        print("FAIL: cursor position: cursor bbox %s text bbox %s "
+              "overlap %d < 0.5*cursor height %d" % (cb, tb, overlap, ch))
+        sys.exit(1)
+    if not (cb[3] > tb[1]):
+        print("FAIL: cursor position: cursor entirely above text: "
+              "cursor bbox %s text bbox %s" % (cb, tb))
+        sys.exit(1)
+
+    print("OK: cursor aligned with text (cursor bbox %s, text bbox %s, "
+          "overlap %d)" % (cb, tb, overlap))
 
     print("OK: typing frames validated")
 

@@ -25,7 +25,9 @@
       {"index": 8, "name": "8", "type": "constant", "default": 0.08},
       {"index": 9, "name": "9", "type": "constant", "default": 0.42},
       {"index": 10, "name": "10", "type": "fontfamily", "default": "DejaVu Sans"},
-      {"index": 11, "name": "11", "type": "keywords", "default": "Hello! I am typing this text live, one character at a time.\nThe red cursor is blinking while I talk."}
+      {"index": 11, "name": "11", "type": "keywords", "default": "Hello! I am typing this text live, one character at a time.\nThe red cursor is blinking while I talk."},
+      {"index": 12, "name": "12", "type": "list", "default": "0"},
+      {"index": 13, "name": "13", "type": "list", "default": "0"}
     ]
   }
 }

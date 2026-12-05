@@ -1,13 +1,15 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 Kdenlive frei0r plugin pack contributors
  */
-/* emptysrc.c - frei0r SOURCE plugin: transparent or solid-color source clip.
+/* emptysrc.c - frei0r SOURCE plugin: transparent, solid-color or
+ * checkerboard-preview source clip.
  *
  * MLT service name comes from the file name (emptysrc.so -> frei0r.emptysrc).
  * Parameters:
- *   0 mode    DOUBLE  default 0.0  (0 = fully transparent, 1 = solid color)
+ *   0 mode    DOUBLE  default 0.0  (0 = fully transparent, 1 = solid color,
+ *                                   2 = opaque checkerboard preview)
  *   1 color   COLOR   default {0,0,0,1} (alpha ignored by MLT; use opacity)
- *   2 opacity DOUBLE  default 1.0  (0..1 alpha multiplier for solid mode)
+ *   2 opacity DOUBLE  default 1.0  (0..1 alpha multiplier for solid/checker modes)
  */
 
 #include <frei0r.h>
@@ -34,7 +36,7 @@ static f0r_plugin_info_t emptysrc_info = {
     1, /* major_version */
     0, /* minor_version */
     3, /* num_params */
-    "Generates a transparent or solid-color source clip."
+    "Generates a transparent, solid-color or checkerboard-preview source clip."
 };
 
 FREI0R_PUBLIC int f0r_init(void)
@@ -167,7 +169,7 @@ FREI0R_PUBLIC void f0r_update(f0r_instance_t instance, double time,
         for (i = 0; i < npixels; i++) {
             out[i] = fr_pack(0.0f, 0.0f, 0.0f, 0.0f);
         }
-    } else {
+    } else if (st->mode < 1.5) {
         /* Solid color, straight alpha (MLT applies alpha itself). */
         float a = fr_clampf((float)st->opacity, 0.0f, 1.0f);
         uint8_t r = (uint8_t)(fr_clampf(st->color.r, 0.0f, 1.0f) * 255.0f + 0.5f);
@@ -178,6 +180,35 @@ FREI0R_PUBLIC void f0r_update(f0r_instance_t instance, double time,
                       ((uint32_t)g << 8) | (uint32_t)r;
         for (i = 0; i < npixels; i++) {
             out[i] = px;
+        }
+    } else {
+        /* mode 2: opaque checkerboard preview (SPEC 9.3) */
+        const int cell = 16;
+        float a = fr_clampf((float)st->opacity, 0.0f, 1.0f);
+        uint8_t al = (uint8_t)(a * 255.0f + 0.5f);
+        /* dark = base * 0.30; light = mix(base, white, 0.35) per channel */
+        float dr = fr_clampf(st->color.r, 0.0f, 1.0f) * 0.30f;
+        float dg = fr_clampf(st->color.g, 0.0f, 1.0f) * 0.30f;
+        float db = fr_clampf(st->color.b, 0.0f, 1.0f) * 0.30f;
+        float lr = fr_clampf(st->color.r, 0.0f, 1.0f) * 0.65f + 0.35f;
+        float lg = fr_clampf(st->color.g, 0.0f, 1.0f) * 0.65f + 0.35f;
+        float lb = fr_clampf(st->color.b, 0.0f, 1.0f) * 0.65f + 0.35f;
+        uint8_t dr8 = (uint8_t)(dr * 255.0f + 0.5f);
+        uint8_t dg8 = (uint8_t)(dg * 255.0f + 0.5f);
+        uint8_t db8 = (uint8_t)(db * 255.0f + 0.5f);
+        uint8_t lr8 = (uint8_t)(lr * 255.0f + 0.5f);
+        uint8_t lg8 = (uint8_t)(lg * 255.0f + 0.5f);
+        uint8_t lb8 = (uint8_t)(lb * 255.0f + 0.5f);
+        uint32_t dark_px = ((uint32_t)al << 24) | ((uint32_t)db8 << 16) |
+                           ((uint32_t)dg8 << 8) | (uint32_t)dr8;
+        uint32_t light_px = ((uint32_t)al << 24) | ((uint32_t)lb8 << 16) |
+                            ((uint32_t)lg8 << 8) | (uint32_t)lr8;
+        int w = st->width > 0 ? st->width : 0;
+        for (i = 0; i < npixels; i++) {
+            int x = (int)(i % (size_t)w);
+            int y = (int)(i / (size_t)w);
+            out[i] = ((((x / cell) + (y / cell)) & 1) != 0) ? light_px
+                                                            : dark_px;
         }
     }
 }

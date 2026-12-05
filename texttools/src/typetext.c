@@ -5,9 +5,9 @@
  *
  * frei0r FILTER plugin: overlays animated typing text on the clip using
  * cairo + pango (ARGB32 premultiplied surface cached per instance).
- * 12 parameters: progress, typing style preset, cursor style, blink mode,
+ * 14 parameters: progress, typing style preset, cursor style, blink mode,
  * font size, text color, background color, background opacity, x/y position,
- * font family and the text itself.
+ * font family, the text itself and horizontal/vertical alignment.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <stdlib.h>
@@ -19,7 +19,7 @@
 #include <pango/pangocairo.h>
 #include "frei0r_common.h"
 
-#define NUM_PARAMS 12
+#define NUM_PARAMS 14
 
 typedef struct {
     int w, h;
@@ -29,6 +29,8 @@ typedef struct {
     double style;           /* 1: 0..4 */
     double cursor_style;    /* 2: 0..4 */
     double blink;           /* 3: 0..2 */
+    double align_h;         /* 12: 0..2 */
+    double align_v;         /* 13: 0..2 */
     double fontsize;        /* 4: 0..1 */
     f0r_param_color_t text_color;   /* 5 */
     f0r_param_color_t bg_color;     /* 6 */
@@ -51,7 +53,8 @@ typedef struct {
 } inst_t;
 
 static const char *param_names[NUM_PARAMS] = {
-    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11",
+    "12", "13"
 };
 
 static const char *param_expl[NUM_PARAMS] = {
@@ -66,7 +69,9 @@ static const char *param_expl[NUM_PARAMS] = {
     "X position 0..1",
     "Y position 0..1",
     "Font family (empty = style preset font)",
-    "The text to type (multi-line allowed)"
+    "The text to type (multi-line allowed)",
+    "Horizontal alignment: 0 Left, 1 Center, 2 Right",
+    "Vertical alignment: 0 Top, 1 Middle, 2 Bottom"
 };
 
 static f0r_plugin_info_t typetext_info = {
@@ -76,7 +81,7 @@ static f0r_plugin_info_t typetext_info = {
     F0R_COLOR_MODEL_RGBA8888,
     FREI0R_MAJOR_VERSION,
     1, /* major_version */
-    0, /* minor_version */
+    1, /* minor_version */
     NUM_PARAMS,
     "Animated typing text with style presets, cursor styles and blinking cursors."
 };
@@ -113,6 +118,14 @@ FREI0R_PUBLIC void f0r_get_param_info(f0r_param_info_t *info, int param_index)
     case 11:
         info->type = F0R_PARAM_STRING;
         break;
+    case 12:
+        info->type = F0R_PARAM_DOUBLE;
+        info->name = "align_h";
+        break;
+    case 13:
+        info->type = F0R_PARAM_DOUBLE;
+        info->name = "align_v";
+        break;
     default:
         info->type = F0R_PARAM_DOUBLE;
         break;
@@ -135,6 +148,8 @@ FREI0R_PUBLIC f0r_instance_t f0r_construct(unsigned int width, unsigned int heig
     inst->bg_opacity = 0.0;
     inst->xpos = 0.08;
     inst->ypos = 0.42;
+    inst->align_h = 0.0;
+    inst->align_v = 0.0;
     inst->fontfamily = strdup("DejaVu Sans");
     inst->text = strdup("");
     inst->visible = strdup("");
@@ -185,6 +200,8 @@ FREI0R_PUBLIC void f0r_set_param_value(f0r_instance_t instance,
         if (s) { free(inst->text); inst->text = s; }
         break;
     }
+    case 12:  inst->align_h = *(const double *)param; break;
+    case 13:  inst->align_v = *(const double *)param; break;
     default:
         break;
     }
@@ -210,6 +227,8 @@ FREI0R_PUBLIC void f0r_get_param_value(f0r_instance_t instance,
     case 9:  *(double *)param = inst->ypos; break;
     case 10: *(const char **)param = inst->fontfamily; break;
     case 11: *(const char **)param = inst->text; break;
+    case 12: *(double *)param = inst->align_h; break;
+    case 13: *(double *)param = inst->align_v; break;
     default:
         break;
     }
@@ -449,8 +468,26 @@ FREI0R_PUBLIC void f0r_update(f0r_instance_t instance, double time,
     pango_layout_get_pixel_extents(layout, &ink, &logical);
     text_w = logical.width > 0 ? logical.width : ink.width;
     text_h = logical.height > 0 ? logical.height : ink.height;
-    ox = (int)(fr_clampd(inst->xpos, 0.0, 1.0) * (double)(W - text_w > 0 ? W - text_w : 0));
-    oy = (int)(fr_clampd(inst->ypos, 0.0, 1.0) * (double)(H - text_h > 0 ? H - text_h : 0));
+    {
+        int halign = clampi((int)floor(inst->align_h + 0.5), 0, 2);
+        int valign = clampi((int)floor(inst->align_v + 0.5), 0, 2);
+        int slackX = W - text_w;
+        int slackY = H - text_h;
+        double xf = fr_clampd(inst->xpos, 0.0, 1.0);
+        double yf = fr_clampd(inst->ypos, 0.0, 1.0);
+        if (slackX < 0) slackX = 0;
+        if (slackY < 0) slackY = 0;
+        switch (halign) {
+        case 1: ox = (int)(slackX * 0.5); break;
+        case 2: ox = (int)(slackX - xf * (double)slackX); break;
+        default: ox = (int)(xf * (double)slackX); break;
+        }
+        switch (valign) {
+        case 1: oy = (int)(slackY * 0.5); break;
+        case 2: oy = (int)(slackY - yf * (double)slackY); break;
+        default: oy = (int)(yf * (double)slackY); break;
+        }
+    }
 
     /* background box */
     bg_alpha = fr_clampd(inst->bg_opacity, 0.0, 1.0);
@@ -521,10 +558,12 @@ FREI0R_PUBLIC void f0r_update(f0r_instance_t instance, double time,
             PangoRectangle strong, weak;
             int cx, cy, cw, ch, ctop, ry;
             pango_layout_get_cursor_pos(layout, visible_bytes, &strong, &weak);
-            cx = ox + strong.x / PANGO_SCALE;
-            cy = oy + strong.y / PANGO_SCALE;
-            ch = (int)(size_px * 1.25);
-            ctop = cy - size_px;
+            cx = ox + (int)lround((double)strong.x / (double)PANGO_SCALE);
+            cy = oy + (int)lround((double)strong.y / (double)PANGO_SCALE);
+            ch = (strong.height > 0)
+                     ? (int)lround((double)strong.height / (double)PANGO_SCALE)
+                     : (int)(size_px * 1.25);
+            ctop = cy;
             /* Clamp the cursor rectangle to the frame bounds (SPEC §4 step 8):
              * long/wrapped text can put the caret outside the surface. */
             cx = clampi(cx, 0, W - 1);
@@ -555,7 +594,7 @@ FREI0R_PUBLIC void f0r_update(f0r_instance_t instance, double time,
                 cw = (int)(size_px * 0.55);
                 if (cw < 2) cw = 2;
                 ch = (int)fmax(3.0, size_px * 0.08);
-                ry = cy + (int)(size_px * 0.15);
+                ry = ctop + ch - (int)fmax(3.0, size_px * 0.08);
                 if (cx + cw > W) cw = W - cx;
                 if (ry + ch > H) ch = H - ry;
                 if (cw > 0 && ch > 0)

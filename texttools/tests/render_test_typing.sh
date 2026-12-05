@@ -82,9 +82,10 @@ write_mlt style2  0=1.0 1=2.0
 write_mlt style4  0=1.0 1=4.0
 write_mlt cursor0 0=1.0 2=0.0
 write_mlt blink   0=1.0 3=1.0
+write_mlt aligned 0=1.0 12=1.0 13=1.0
 write_mlt plain   # no filter at all: reference frames
 
-for variant in ramp full style2 style4 cursor0 blink plain; do
+for variant in ramp full style2 style4 cursor0 blink aligned plain; do
   FREI0R_PATH="$ROOT/build" timeout 120 melt \
     "$OUT/$variant.mlt" \
     -consumer avformat:"$OUT/$variant.mp4" vcodec=mpeg4 qscale=2 real_time=-1 \
