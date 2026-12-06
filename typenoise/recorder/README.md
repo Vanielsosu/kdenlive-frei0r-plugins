@@ -27,6 +27,21 @@ Requires Python 3 + PyGObject/GTK3 only — no pip packages.
 Progress is persisted in `<output>/.recorder_state.json`, so an interrupted
 session resumes where it left off.
 
+## Trim settings (Tail / Min)
+
+The bottom **Settings** row has two spinbuttons that control how each click is
+trimmed after normalization:
+
+- **Tail (ms)** (20–800, step 10, default 250) — audio kept after the click;
+  preserves the key-release transient and room decay.
+- **Min (ms)** (50–1000, step 25, default 200) — minimum sample length; short
+  bursts are padded up to this so every take stays usable.
+
+Both apply immediately to new takes (same values as `--tail-ms` / `--min-ms`).
+
+> **Note:** samples recorded before the trim fix were cut at the source and
+> cannot be recovered — re-record them with the current defaults.
+
 ## Options / presets
 
 | Flag | Default | Meaning |
@@ -37,6 +52,9 @@ session resumes where it left off.
 | `--output DIR` | `samples/` in repo root | where WAVs are written |
 | `--pre-roll-ms` / `--post-roll-ms` | 300 / 400 | capture window around the click |
 | `--peak-dbfs` | −3.0 | normalization target peak |
+| `--pre-ms` | 15 | ms kept before the click |
+| `--tail-ms` | 250 | ms kept after the click (key-release + decay) |
+| `--min-ms` | 200 | minimum sample length in ms |
 | `--capture-cmd CMD` | `parec --format=s16le --rate=48000 --channels=1 --raw` | custom capture command |
 | `--device DEV` | — | appended to the capture command (`--device=DEV`) |
 | `--pack-name NAME` | `recorded` | name used by Build pack… |

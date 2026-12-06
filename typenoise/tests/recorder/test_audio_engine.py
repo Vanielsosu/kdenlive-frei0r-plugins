@@ -30,7 +30,7 @@ class TestAudioEngine(unittest.TestCase):
             self.engine = None
 
     def test_trigger_saves_wav(self):
-        self.engine = RecorderEngine(ring_ms=300, post_ms=400, peak_dbfs=-3.0)
+        self.engine = RecorderEngine(ring_ms=400, post_ms=500, peak_dbfs=-3.0)
         self.engine.start()
         import time
         time.sleep(0.8)
@@ -47,8 +47,10 @@ class TestAudioEngine(unittest.TestCase):
             nframes = w.getnframes()
             data = w.readframes(nframes)
         duration = nframes / 48000.0
-        self.assertGreaterEqual(duration, 0.6)
-        self.assertLessEqual(duration, 0.9)
+        # fake burst repeats every 20 ms, so the window is filled with
+        # above-threshold signal and trimming keeps nearly all of it
+        self.assertGreaterEqual(duration, 0.75)
+        self.assertLessEqual(duration, 0.95)
         import struct
         samples = struct.unpack('<%dh' % nframes, data)
         peak = max(abs(v) for v in samples) / 32768.0
@@ -69,8 +71,8 @@ class TestAudioEngine(unittest.TestCase):
     def test_trim_removes_silence(self):
         n_noise = 48000
         n_burst = 4800
-        # deterministic +/-0.001 noise (below the 0.003 silence threshold);
-        # square wave so boundary pad values are exact after normalization
+        # deterministic +/-0.001 noise (quiet); after normalize-before-trim
+        # it stays below the relative threshold and is cut away
         samples = [0.001 if i % 2 == 0 else -0.001 for i in range(n_noise)]
         mid = n_noise // 2
         burst = [0.5 * math.sin(2.0 * math.pi * 1000.0 * (i / 48000.0))
@@ -78,11 +80,36 @@ class TestAudioEngine(unittest.TestCase):
         samples[mid:mid + n_burst] = burst
         result = trim_normalize(samples, -3.0)
         self.assertLess(len(result), len(samples))
+        # burst + pre-roll (15 ms) + tail (250 ms), min length 200 ms
         self.assertGreater(len(result), int(n_burst * 1.04))
         peak = max(abs(v) for v in result)
         self.assertAlmostEqual(peak, 10 ** (-3 / 20.0), delta=1e-3)
-        self.assertGreaterEqual(abs(result[0]), 0.001)
-        self.assertGreaterEqual(abs(result[-1]), 0.001)
+
+    def _burst_buffer(self, amplitude):
+        """0.9 s of zeros with a 20 ms 1 kHz sine burst at sample 4800."""
+        buf = [0.0] * 43200
+        start = 4800
+        n = int(0.020 * 48000)
+        for i in range(n):
+            buf[start + i] = amplitude * math.sin(
+                2.0 * math.pi * 1000.0 * (i / 48000.0))
+        return buf
+
+    def test_tail_extension(self):
+        result = trim_normalize(self._burst_buffer(0.05))
+        duration = len(result) / 48000.0
+        self.assertGreaterEqual(duration, 0.24)
+        self.assertLessEqual(duration, 0.30)
+        peak = max(abs(v) for v in result)
+        self.assertAlmostEqual(peak, 10 ** (-3 / 20.0), delta=0.01)
+
+    def test_quiet_burst_kept(self):
+        # amplitude 1e-3: normalize-before-trim must still keep the burst
+        result = trim_normalize(self._burst_buffer(0.001))
+        duration = len(result) / 48000.0
+        self.assertGreaterEqual(duration, 0.2)
+        peak = max(abs(v) for v in result)
+        self.assertAlmostEqual(peak, 10 ** (-3 / 20.0), delta=0.02)
 
 
 if __name__ == '__main__':

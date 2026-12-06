@@ -133,8 +133,11 @@ python3 recorder/app.py          # straight from the repo
 ```
 
 Workflow: record your takes → build a pack with `tools/build_pack.py` (the **Build pack…** button does
-this for you) → set the generator's **Sample pack** parameter to the pack name or path. Usage details,
-presets and troubleshooting: [`recorder/README.md`](recorder/README.md).
+this for you) → set the generator's **Sample pack** parameter to the pack name or path. The Settings row also
+exposes **Tail (ms)** (default 250 — audio kept after the click, preserving key-release and decay) and
+**Min (ms)** (default 200 — minimum sample length), matching `--tail-ms` / `--min-ms`. Note: samples recorded
+before the trim fix were cut at the source — re-record them. Usage details, presets and troubleshooting:
+[`recorder/README.md`](recorder/README.md).
 
 Headless end-to-end test (Xvfb + xdotool, no display needed):
 

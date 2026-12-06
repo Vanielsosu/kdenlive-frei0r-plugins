@@ -124,6 +124,13 @@ def _parse_args(argv=None):
                         metavar="MS", help="post-roll capture ms")
     parser.add_argument("--peak-dbfs", type=float, default=-3.0,
                         metavar="DB", help="normalize peak in dBFS")
+    parser.add_argument("--pre-ms", type=int, default=15, metavar="MS",
+                        help="keep this many ms before the click (default: 15)")
+    parser.add_argument("--tail-ms", type=int, default=250, metavar="MS",
+                        help="keep this many ms after the click for the "
+                             "key-release and decay (default: 250)")
+    parser.add_argument("--min-ms", type=int, default=200, metavar="MS",
+                        help="minimum sample length in ms (default: 200)")
     parser.add_argument("--capture-cmd", default=None, metavar="CMD",
                         help="capture command (default: parec raw s16le)")
     parser.add_argument("--device", default=None, metavar="DEV",
@@ -177,6 +184,9 @@ class RecorderApp:
             ring_ms=args.pre_roll_ms,
             post_ms=args.post_roll_ms,
             peak_dbfs=args.peak_dbfs,
+            pre_ms=args.pre_ms,
+            tail_ms=args.tail_ms,
+            min_ms=args.min_ms,
             device=args.device)
 
         self._build_window()
@@ -306,6 +316,20 @@ class RecorderApp:
         self.pack_entry.set_width_chars(14)
         self.pack_entry.set_text(self.args.pack_name)
         row.attach(self.pack_entry, 7, 0, 1, 1)
+
+        # Trim settings (SPEC 11.4): applied live to the engine, which is
+        # already constructed with args.pre_ms/tail_ms/min_ms above.
+        row.attach(Gtk.Label(label="Tail (ms):"), 0, 1, 1, 1)
+        self.tail_spin = Gtk.SpinButton.new_with_range(20, 800, 10)
+        self.tail_spin.set_value(self.args.tail_ms)
+        self.tail_spin.connect("value-changed", self._on_tail_changed)
+        row.attach(self.tail_spin, 1, 1, 1, 1)
+
+        row.attach(Gtk.Label(label="Min (ms):"), 2, 1, 1, 1)
+        self.min_spin = Gtk.SpinButton.new_with_range(50, 1000, 25)
+        self.min_spin.set_value(self.args.min_ms)
+        self.min_spin.connect("value-changed", self._on_min_changed)
+        row.attach(self.min_spin, 3, 1, 1, 1)
 
         frame.add(row)
         self.root.pack_start(frame, False, False, 0)
@@ -658,6 +682,12 @@ class RecorderApp:
                 self.done.setdefault(key, 0)
             self._refresh_cells()
             self._update_target_status()
+
+    def _on_tail_changed(self, spin):
+        self.engine.tail_ms = int(spin.get_value())
+
+    def _on_min_changed(self, spin):
+        self.engine.min_ms = int(spin.get_value())
 
     def _on_choose_output(self, _button):
         dialog = Gtk.FileChooserDialog(

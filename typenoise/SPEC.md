@@ -307,3 +307,41 @@ The app must be usable with pipewire/pulse only (no extra Python packages beyond
 - Build-pack button produces a valid pack (pack.json + keys) from recorded samples.
 - `bash scripts/verify.sh` → `VERIFY OK`; installed wrapper launches the app; no root needed; works with
   pipewire and pulseaudio; no new pip dependencies.
+
+## 11.4 Sample length fix (round 2)
+
+**Problem** (user report): recorded samples are far too short — e.g. `recorded/k_0.wav` = 0.028 s, many files
+exactly 16 ms (just the 2×8 ms pads). Cause: `trim_normalize` applied an ABSOLUTE silence threshold
+`abs(v) < 0.003` on the RAW mic signal and kept only 8 ms of pad. Quiet key clicks are close to that threshold,
+so almost everything (including the natural decay and the key-release transient, cf. the user's manual
+`space.wav`: 0.232 s with two transients) was cut away before normalization.
+
+**New trim contract** — replace `trim_normalize(samples, peak_dbfs=-3.0)` with:
+`trim_normalize(samples, peak_dbfs=-3.0, pre_ms=15, tail_ms=250, min_ms=200, threshold_ratio=0.02, threshold_floor=0.0005)`:
+1. empty input → return `[]`.
+2. normalize FIRST: `peak = max(abs(v))`; if `peak > 1e-9`: `scale = 10**(peak_dbfs/20)/peak`, `scaled = [v*scale]` else `scaled = list(samples)`.
+3. `thr = max(threshold_floor, threshold_ratio * (10**(peak_dbfs/20) if peak > 1e-9 else 0.0))`; find first/last index
+   of `abs(scaled[i]) >= thr`.
+4. no sample above thr → keep the full window (`return scaled`).
+5. `start = max(0, first - pre_ms*48)`, `end = min(len(scaled), last + 1 + tail_ms*48)`.
+6. if `end - start < min_ms*48`: `end = min(len(scaled), start + min_ms*48)`; if the window is shorter than
+   min_ms, keep to the window end.
+7. return `scaled[start:end]`.
+Rationale: normalizing before trimming makes quiet and loud recordings behave identically; the tail keeps the
+key-release click and room decay; min_ms guarantees usable samples.
+
+**Engine defaults** (`RecorderEngine.__init__`): `ring_ms=400, post_ms=500, peak_dbfs=-3.0, pre_ms=15,
+tail_ms=250, min_ms=200, threshold_ratio=0.02, threshold_floor=0.0005`; expose all as constructor kwargs;
+`save_sample` unchanged (16-bit mono 48 kHz WAV).
+
+**CLI/GUI**: add `--pre-ms` (default 15), `--tail-ms` (default 250), `--min-ms` (default 200) to
+`recorder/app.py`; settings row adds spinbuttons "Tail (ms)" (20–800, step 10) and "Min (ms)" (50–1000, step 25);
+all values pass through to the engine. Existing flags keep working.
+
+**Tests/docs**:
+- `tests/recorder/test_audio_engine.py`: engine duration expectation becomes 0.75–0.95 s; ADD a unit test:
+  synthetic 0.9 s buffer with a 20 ms burst at t=0.10 s then silence → trimmed duration 0.24–0.30 s and peak
+  ≈ 0.708; ADD quiet-burst case (amplitude 1e-3) → duration >= 0.2 s (normalize-before-trim works).
+- `tests/recorder/run_gui_test.sh`: duration assertion becomes 0.70–0.95 s; keep the rest.
+- `recorder/README.md` + top-level `README.md`: document "Tail (ms)" / "Min (ms)" and note that samples
+  recorded before this fix are cut at the source and must be re-recorded.

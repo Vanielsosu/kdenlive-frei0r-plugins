@@ -15,45 +15,60 @@ DEFAULT_CAPTURE_CMD = "parec --format=s16le --rate=48000 --channels=1 --raw"
 
 RATE = 48000
 CHUNK_SAMPLES = 4800          # 100 ms per read chunk (9600 bytes)
-PAD_SAMPLES = RATE * 8 // 1000  # 8 ms pad kept by trim_normalize = 384
-SILENCE_THRESHOLD = 0.003
 
 
-def trim_normalize(samples, peak_dbfs):
-    """Trim leading/trailing near-silence (|v| < 0.003) keeping an 8 ms pad,
-    then peak-normalize to peak_dbfs dBFS. All-silent input: middle 8 ms pad
-    or empty list."""
+def trim_normalize(samples, peak_dbfs=-3.0, pre_ms=15, tail_ms=250,
+                   min_ms=200, threshold_ratio=0.02, threshold_floor=0.0005):
+    """Normalize first, then trim (SPEC 11.4).
+
+    1. empty input -> [].
+    2. normalize: scale peak to 10**(peak_dbfs/20) if raw peak > 1e-9.
+    3. thr = max(threshold_floor, threshold_ratio * normalized_peak);
+       find first/last sample with abs >= thr.
+    4. nothing above thr -> return the full scaled window.
+    5. start/end keep pre_ms before and tail_ms after the burst.
+    6. enforce a minimum length of min_ms (extend end, clamp to len).
+    """
     n = len(samples)
     if n == 0:
         return []
+    peak = max(abs(v) for v in samples)
+    if peak > 1e-9:
+        scale = (10.0 ** (peak_dbfs / 20.0)) / peak
+        scaled = [v * scale for v in samples]
+        normalized_peak = 10.0 ** (peak_dbfs / 20.0)
+    else:
+        scaled = list(samples)
+        normalized_peak = 0.0
+    thr = max(threshold_floor, threshold_ratio * normalized_peak)
     first = last = -1
-    for i, v in enumerate(samples):
-        if abs(v) >= SILENCE_THRESHOLD:
+    for i, v in enumerate(scaled):
+        if abs(v) >= thr:
             if first < 0:
                 first = i
             last = i
     if first < 0:
-        # all silent: middle pad, or empty if too short
-        if n >= 2 * PAD_SAMPLES:
-            mid = n // 2
-            return samples[mid - PAD_SAMPLES:mid + PAD_SAMPLES]
-        return []
-    start = max(0, first - PAD_SAMPLES)
-    end = min(n, last + 1 + PAD_SAMPLES)
-    out = samples[start:end]
-    peak = max(abs(v) for v in out)
-    if peak > 0.0:
-        gain = (10.0 ** (peak_dbfs / 20.0)) / peak
-        out = [v * gain for v in out]
-    return out
+        # nothing above threshold: keep the full window
+        return scaled
+    start = max(0, first - pre_ms * RATE // 1000)
+    end = min(n, last + 1 + tail_ms * RATE // 1000)
+    if end - start < min_ms * RATE // 1000:
+        end = min(n, start + min_ms * RATE // 1000)
+    return scaled[start:end]
 
 
 class RecorderEngine:
-    def __init__(self, capture_cmd=None, ring_ms=300, post_ms=400,
-                 peak_dbfs=-3.0, device=None):
+    def __init__(self, capture_cmd=None, ring_ms=400, post_ms=500,
+                 peak_dbfs=-3.0, pre_ms=15, tail_ms=250, min_ms=200,
+                 threshold_ratio=0.02, threshold_floor=0.0005, device=None):
         self.ring_ms = ring_ms
         self.post_ms = post_ms
         self.peak_dbfs = peak_dbfs
+        self.pre_ms = pre_ms
+        self.tail_ms = tail_ms
+        self.min_ms = min_ms
+        self.threshold_ratio = threshold_ratio
+        self.threshold_floor = threshold_floor
         self._ring_samples = max(CHUNK_SAMPLES, int(ring_ms * RATE / 1000))
         self._post_samples = int(post_ms * RATE / 1000)
         # buffer holds ring + post + margin so the worker never loses pre-roll
@@ -179,7 +194,9 @@ class RecorderEngine:
             window = list(self._buf)[start - oldest:end - oldest]
         if not window:
             return
-        trimmed = trim_normalize(window, self.peak_dbfs)
+        trimmed = trim_normalize(window, self.peak_dbfs, self.pre_ms,
+                                 self.tail_ms, self.min_ms,
+                                 self.threshold_ratio, self.threshold_floor)
         if trimmed:
             self._ready.put(trimmed)
 

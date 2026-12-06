@@ -111,7 +111,9 @@ done
 N=$(find "$OUT_DIR" -maxdepth 1 -name '*_0.wav' | wc -l)
 [ "$N" -eq 4 ] || fail "expected 4 WAV files in $OUT_DIR, found $N"
 
-# --- assert each WAV: 48 kHz, mono, 16-bit, 0.6-0.9 s, peak > 0.3 --------------
+# --- assert each WAV: 48 kHz, mono, 16-bit, 0.70-0.95 s, peak > 0.3 -----------
+# Duration range widened from 0.6-0.9 s: the new trim defaults (tail_ms=250,
+# min_ms=200 plus pre-roll pad) keep more of each click, so samples are longer.
 python3 - "$OUT_DIR" <<'PY'
 import glob, os, struct, sys, wave
 out = sys.argv[1]
@@ -126,7 +128,7 @@ for path in files:
     assert ch == 1, "%s: channels %d" % (path, ch)
     assert sw == 2, "%s: sampwidth %d" % (path, sw)
     dur = n / float(rate)
-    assert 0.6 <= dur <= 0.9, "%s: duration %.3f s" % (path, dur)
+    assert 0.70 <= dur <= 0.95, "%s: duration %.3f s" % (path, dur)
     peak = max(abs(v) for v in struct.unpack("<%dh" % n, raw)) / 32768.0
     assert peak > 0.3, "%s: peak %.3f too low" % (path, peak)
     print("OK %s rate=%d ch=%d bits=%d dur=%.3f peak=%.3f"
