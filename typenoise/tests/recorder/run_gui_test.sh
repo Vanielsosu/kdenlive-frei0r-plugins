@@ -73,7 +73,7 @@ setsid env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE -u XDG_SESSION_DESKTOP \
         --keys h,e,l,o --takes 1 \
         --output "$OUT_DIR" \
         --capture-cmd "python3 $ROOT/tests/recorder/fake_capture.py" \
-        --autostart --no-build-button \
+        --autostart --no-build-button --auto-approve --no-preview-sound \
         >"$GUITEST/app.log" 2>&1 &
 APP_PID=$!
 

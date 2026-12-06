@@ -11,7 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, ROOT)
 
-from recorder.audio import RecorderEngine, trim_normalize  # noqa: E402
+from recorder.audio import (RecorderEngine, process_window, highpass,  # noqa: E402
+                            trim_normalize)
 
 FAKE_CAPTURE = os.path.join(HERE, 'fake_capture.py')
 OUT_DIR = os.path.join(ROOT, 'tests', 'out')
@@ -30,7 +31,8 @@ class TestAudioEngine(unittest.TestCase):
             self.engine = None
 
     def test_trigger_saves_wav(self):
-        self.engine = RecorderEngine(ring_ms=400, post_ms=500, peak_dbfs=-3.0)
+        self.engine = RecorderEngine(ring_ms=400, post_ms=500, peak_dbfs=-3.0,
+                                     highpass_hz=0, gate_db=0, max_boost_db=60)
         self.engine.start()
         import time
         time.sleep(0.8)
@@ -78,7 +80,8 @@ class TestAudioEngine(unittest.TestCase):
         burst = [0.5 * math.sin(2.0 * math.pi * 1000.0 * (i / 48000.0))
                  for i in range(n_burst)]
         samples[mid:mid + n_burst] = burst
-        result = trim_normalize(samples, -3.0)
+        result = trim_normalize(samples, -3.0, highpass_hz=0, gate_db=0,
+                                max_boost_db=60)
         self.assertLess(len(result), len(samples))
         # burst + pre-roll (15 ms) + tail (250 ms), min length 200 ms
         self.assertGreater(len(result), int(n_burst * 1.04))
@@ -96,7 +99,8 @@ class TestAudioEngine(unittest.TestCase):
         return buf
 
     def test_tail_extension(self):
-        result = trim_normalize(self._burst_buffer(0.05))
+        result = trim_normalize(self._burst_buffer(0.05), highpass_hz=0,
+                                gate_db=0, max_boost_db=60)
         duration = len(result) / 48000.0
         self.assertGreaterEqual(duration, 0.24)
         self.assertLessEqual(duration, 0.30)
@@ -105,11 +109,120 @@ class TestAudioEngine(unittest.TestCase):
 
     def test_quiet_burst_kept(self):
         # amplitude 1e-3: normalize-before-trim must still keep the burst
-        result = trim_normalize(self._burst_buffer(0.001))
+        result = trim_normalize(self._burst_buffer(0.001), highpass_hz=0,
+                                gate_db=0, max_boost_db=60)
         duration = len(result) / 48000.0
         self.assertGreaterEqual(duration, 0.2)
         peak = max(abs(v) for v in result)
         self.assertAlmostEqual(peak, 10 ** (-3 / 20.0), delta=0.02)
+
+    # -- SPEC 11.5 noise handling -------------------------------------------
+
+    def test_gain_cap(self):
+        # 0.9 s zeros with a 20 ms burst amplitude 0.05 at 0.1 s; defaults
+        # cap the boost at +18 dB -> output peak ~0.397 (-8 dBFS)
+        buf = [0.0] * int(0.9 * 48000)
+        start = int(0.1 * 48000)
+        n = int(0.020 * 48000)
+        for i in range(n):
+            buf[start + i] = 0.05 * math.sin(
+                2.0 * math.pi * 1000.0 * (i / 48000.0))
+        out, stats = process_window(buf)
+        peak = max(abs(v) for v in out)
+        self.assertGreaterEqual(peak, 0.35)
+        self.assertLessEqual(peak, 0.45)
+        self.assertAlmostEqual(stats['gain_db'], 18.0, delta=0.01)
+
+    def test_noise_gate(self):
+        # 0.9 s: 20 ms burst amp 0.2 at 0.2 s + continuous 100 Hz sine
+        # amp 0.01 + deterministic white noise amp 0.002
+        n = int(0.9 * 48000)
+        buf = []
+        for i in range(n):
+            t = i / 48000.0
+            v = 0.01 * math.sin(2.0 * math.pi * 100.0 * t)
+            v += 0.002 * (1.0 if (i * 7919) % 3 == 0 else -1.0)
+            buf.append(v)
+        start = int(0.2 * 48000)
+        nb = int(0.020 * 48000)
+        for i in range(nb):
+            buf[start + i] += 0.2 * math.sin(
+                2.0 * math.pi * 1000.0 * (i / 48000.0))
+        out, stats = process_window(buf)
+        self.assertEqual(stats['gate_db'], 10.0)
+        self.assertGreaterEqual(len(out), int(0.24 * 48000))
+        # tail (last 50 ms of output) must be gated to near silence
+        tail = out[-int(0.05 * 48000):]
+        tail_rms = math.sqrt(sum(v * v for v in tail) / len(tail))
+        self.assertLess(tail_rms, 0.001)
+        # burst region stays loud: locate the loudest sample (the click) and
+        # measure RMS in +/-30 ms around it (window 0.19-0.25 s equivalent)
+        pk = max(range(len(out)), key=lambda i: abs(out[i]))
+        lo = max(0, pk - int(0.03 * 48000))
+        hi = min(len(out), pk + int(0.03 * 48000))
+        region = out[lo:hi]
+        region_rms = math.sqrt(sum(v * v for v in region) / len(region))
+        self.assertGreater(region_rms, 0.1)
+
+    def test_highpass(self):
+        # 60 Hz sine amp 0.5 -> strongly attenuated by the 100 Hz high-pass
+        n = int(1.0 * 48000)
+        low = [0.5 * math.sin(2.0 * math.pi * 60.0 * (i / 48000.0))
+               for i in range(n)]
+        filtered = highpass(low, 100.0)
+        self.assertLess(max(abs(v) for v in filtered), 0.1)
+        # 2 kHz sine amp 0.5 -> passband preserved
+        hi_sine = [0.5 * math.sin(2.0 * math.pi * 2000.0 * (i / 48000.0))
+                   for i in range(n)]
+        filtered_hi = highpass(hi_sine, 100.0)
+        self.assertGreater(max(abs(v) for v in filtered_hi), 0.4)
+
+    def test_snr_stats(self):
+        # click amp 0.2 (20 ms) + 100 Hz noise amp 0.01
+        n = int(0.9 * 48000)
+        buf = []
+        for i in range(n):
+            t = i / 48000.0
+            buf.append(0.01 * math.sin(2.0 * math.pi * 100.0 * t))
+        start = int(0.2 * 48000)
+        nb = int(0.020 * 48000)
+        for i in range(nb):
+            buf[start + i] += 0.2 * math.sin(
+                2.0 * math.pi * 1000.0 * (i / 48000.0))
+        _out, stats = process_window(buf)
+        self.assertGreater(stats['noise_floor_dbfs'], -50.0)
+        self.assertLess(stats['noise_floor_dbfs'], -30.0)
+        self.assertGreater(stats['snr_db'], 15.0)
+        self.assertLess(stats['snr_db'], 45.0)
+
+    # -- SPEC 11.6 final gain / preview --------------------------------------
+
+    def test_final_gain_up_down(self):
+        # quiet burst amp 0.05 with defaults (boost cap +18 dB -> peak ~0.397);
+        # high-pass/gate disabled to isolate the final-gain step
+        buf = self._burst_buffer(0.05)
+        out, stats = process_window(buf, highpass_hz=0.0, gate_db=0.0,
+                                    final_gain_db=6.0)
+        peak = max(abs(v) for v in out)
+        self.assertGreaterEqual(peak, 0.75)
+        self.assertLessEqual(peak, 0.84)
+        self.assertAlmostEqual(stats['final_gain_db'], 6.0)
+        out2, stats2 = process_window(buf, highpass_hz=0.0, gate_db=0.0,
+                                      final_gain_db=-6.0)
+        peak2 = max(abs(v) for v in out2)
+        self.assertGreaterEqual(peak2, 0.18)
+        self.assertLessEqual(peak2, 0.22)
+        self.assertAlmostEqual(stats2['final_gain_db'], -6.0)
+
+    def test_final_gain_soft_limit(self):
+        # loud burst amp 0.2 with defaults, then +12 dB final gain: the raw
+        # result would clip, so the soft limit caps the peak at ~0.89
+        buf = self._burst_buffer(0.2)
+        out, stats = process_window(buf, final_gain_db=12.0)
+        peak = max(abs(v) for v in out)
+        self.assertGreaterEqual(peak, 0.88)
+        self.assertLessEqual(peak, 0.90)
+        self.assertAlmostEqual(stats['final_gain_db'], 12.0)
 
 
 if __name__ == '__main__':

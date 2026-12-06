@@ -56,10 +56,15 @@ for the full guide.
 **Keyboard Sample Recorder** (`recorder/`) is a small GTK3 app that makes
 recording your own mechanical-keyboard sample pack easy: pick the keys, press
 **Start**, hit each highlighted key and every click is captured from your
-microphone through PipeWire/PulseAudio, trimmed, normalized and saved as a
-pack-ready 48 kHz mono 16-bit WAV set. Launch it with
-`kdenlive-record-samples` (or `python3 recorder/app.py`), then build the pack with
-`python3 tools/build_pack.py --input samples --output samples/my-keyboard --name
+microphone through PipeWire/PulseAudio, de-noised (4th-order high-pass + noise
+gate), trimmed with a proper tail, normalized with a boost cap and saved as a
+pack-ready 48 kHz mono 16-bit WAV set. Each take is **previewed and approved**
+before it counts; a **Amp (dB)** setting adds manual gain and **Gate (dB)** /
+**Boost max (dB)** control the noise handling. Takes are saved to
+`~/Documents/sample-recorder/` by default (no longer inside the repo). Launch it
+with `kdenlive-record-samples` (or `python3 recorder/app.py`), then build the
+pack with
+`python3 tools/build_pack.py --input ~/Documents/sample-recorder --output samples/my-keyboard --name
 my-keyboard` and set generator parameter **3 (Sample pack)** to `my-keyboard`. See
 [`typenoise/recorder/README.md`](typenoise/recorder/README.md).
 
@@ -132,8 +137,11 @@ generator, because only the launcher sets `MLT_REPOSITORY=$HOME/.local/lib/mlt-7
   Text* animation).
 - **Recorder** — run `kdenlive-record-samples` (or
   `python3 typenoise/recorder/app.py`), press **Start**, hit each highlighted key
-  once per take, then press **Build pack** (or run `tools/build_pack.py`). The
-  app resumes an interrupted session from `<output>/.recorder_state.json` and uses
+  once per take; each take is previewed and must be approved with **A**/**Enter**
+  (redo **R**, replay **P**, skip **S**), then press **Build pack** (or run
+  `tools/build_pack.py`). Takes go to `~/Documents/sample-recorder/` by default
+  (`--output DIR` overrides). The app resumes an interrupted session from
+  `<output>/.recorder_state.json` and uses
   `parec` by default — pass `--device <source>` if the default microphone is not
   the one you want.
 

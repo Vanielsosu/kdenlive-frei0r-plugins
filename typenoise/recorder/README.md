@@ -27,6 +27,12 @@ Requires Python 3 + PyGObject/GTK3 only — no pip packages.
 Progress is persisted in `<output>/.recorder_state.json`, so an interrupted
 session resumes where it left off.
 
+## Default output folder
+
+Recordings are saved to `~/Documents/sample-recorder/` by default (created
+automatically on startup). They no longer land inside the git repository —
+use `--output DIR` to record somewhere else for a single session.
+
 ## Trim settings (Tail / Min)
 
 The bottom **Settings** row has two spinbuttons that control how each click is
@@ -42,6 +48,58 @@ Both apply immediately to new takes (same values as `--tail-ms` / `--min-ms`).
 > **Note:** samples recorded before the trim fix were cut at the source and
 > cannot be recovered — re-record them with the current defaults.
 
+## Noise handling (Gate / Boost max)
+
+Every take now goes through a noise-handling chain before it is saved:
+
+- **High-pass** at 100 Hz (`--highpass-hz`, 0 disables) removes fan rumble and
+  low-frequency hum before anything else.
+- **Boost cap**: quiet takes are never boosted more than **18 dB**
+  (`--max-boost-db`) — this is what stopped the app from amplifying room noise
+  into audibility.
+- **Soft noise gate** at **10 dB** above the measured noise floor
+  (`--gate-db`, 0 disables) zeroes fan/whine in the quiet parts and tail while
+  leaving the click untouched.
+
+The settings row exposes **Gate (dB)** (0–30, step 1) and **Boost max (dB)**
+(3–36, step 1) spinbuttons that apply live to new takes. After each save the
+status shows the measured SNR and applied gain; when **SNR < 18 dB** a
+*low-signal* warning appears — but the best fix is still to raise the input
+gain or move the mic closer. Recordings made before this fix were
+over-normalized and must be re-recorded.
+
+## Preview & approve
+
+After each successful save the app now enters a short **review** state instead
+of advancing immediately: it auto-plays the saved take and waits for your
+verdict. While reviewing, capture is disabled and these keys work:
+
+| Key | Action |
+| --- | --- |
+| `A` / `Enter` | **Approve** — keep the take and advance to the next take/key |
+| `R` | **Redo** — delete the just-saved WAV and re-arm the same take |
+| `P` | **Replay** — play the preview again |
+| `S` | **Skip key** — keep the take, move on to the next key |
+
+The status line shows the measured SNR, applied gain and amp values; when the
+SNR is below 18 dB it appends a *low signal* warning (move the mic closer or
+raise the input gain). The **Approve** and **Play preview** buttons mirror the
+keys; Approve is only enabled while reviewing.
+
+The preview auto-play uses `paplay` (fallback `pw-play`); set
+`TYPENOISE_RECORDER_PLAY_CMD` to override the player command. Use
+`--no-preview-sound` to silence previews and `--auto-approve` to skip the
+review step entirely (old immediate-advance flow — useful for scripting and
+headless tests).
+
+## Amplification (Amp)
+
+The settings row has an **Amp (dB)** spinbutton (−24…24, step 0.5, default 0;
+same as `--amp-db`). It applies a manual final gain *after* the noise gate and
+normalization, soft-limited so the output peak never exceeds 0.89 (no
+clipping). Use it to lift quiet takes without re-recording; raising the input
+gain or moving the mic closer is still the better fix for noisy recordings.
+
 ## Options / presets
 
 | Flag | Default | Meaning |
@@ -49,12 +107,18 @@ Both apply immediately to new takes (same values as `--tail-ms` / `--min-ms`).
 | `--keys a,b,c` | full set (a–z, 0–9, space, enter, backspace) | comma-separated key list |
 | `--preset letters\|alnum\|full\|hello` | — | key preset (ignored with `--keys`) |
 | `--takes N` | 2 | takes per key (1..9) |
-| `--output DIR` | `samples/` in repo root | where WAVs are written |
+| `--output DIR` | `~/Documents/sample-recorder/` | where WAVs are written (created on startup) |
 | `--pre-roll-ms` / `--post-roll-ms` | 300 / 400 | capture window around the click |
 | `--peak-dbfs` | −3.0 | normalization target peak |
 | `--pre-ms` | 15 | ms kept before the click |
 | `--tail-ms` | 250 | ms kept after the click (key-release + decay) |
 | `--min-ms` | 200 | minimum sample length in ms |
+| `--gate-db` | 10.0 | soft noise gate threshold in dB above the noise floor (0 disables) |
+| `--max-boost-db` | 18.0 | maximum normalization boost for quiet takes |
+| `--highpass-hz` | 100.0 | high-pass cutoff removing fan rumble / hum (0 disables) |
+| `--amp-db` | 0.0 | manual final gain in dB (soft-limited at 0.89 peak) |
+| `--auto-approve` | off | skip the review step (immediate advance; for scripting) |
+| `--no-preview-sound` | off | do not auto-play the preview of a saved take |
 | `--capture-cmd CMD` | `parec --format=s16le --rate=48000 --channels=1 --raw` | custom capture command |
 | `--device DEV` | — | appended to the capture command (`--device=DEV`) |
 | `--pack-name NAME` | `recorded` | name used by Build pack… |
@@ -77,7 +141,7 @@ Both apply immediately to new takes (same values as `--tail-ms` / `--min-ms`).
 Rebuild or extend a pack at any time:
 
 ```sh
-python3 tools/build_pack.py --input samples --output samples/pack --name recorded
+python3 tools/build_pack.py --input ~/Documents/sample-recorder --output samples/pack --name recorded
 ```
 
 Then set the generator's **Sample pack** parameter (parameter 3 of *Typing

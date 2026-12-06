@@ -14,6 +14,8 @@ import argparse
 import json
 import math
 import os
+import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -78,6 +80,15 @@ def _default_keys():
     return _preset_keys("full")
 
 
+def default_output_dir():
+    """Default sample folder (SPEC 11.7): ~/Documents/sample-recorder/.
+
+    Expanded at runtime with os.path.expanduser so tests can override HOME;
+    recordings no longer land inside the git repository.
+    """
+    return os.path.expanduser("~/Documents/sample-recorder")
+
+
 def _escape(text):
     return (text.replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;"))
@@ -109,8 +120,8 @@ def _parse_args(argv=None):
         prog="recorder/app.py",
         description="Record mechanical-keyboard samples with your keyboard.")
     parser.add_argument("--output", default=None, metavar="DIR",
-                        help="sample output directory (default: samples/ "
-                             "in the repo root)")
+                        help="sample output directory (default: "
+                             "~/Documents/sample-recorder/)")
     parser.add_argument("--keys", default=None, metavar="LIST",
                         help="comma-separated key list, e.g. 'h,e,l,o'")
     parser.add_argument("--preset", choices=["letters", "alnum", "full",
@@ -131,6 +142,27 @@ def _parse_args(argv=None):
                              "key-release and decay (default: 250)")
     parser.add_argument("--min-ms", type=int, default=200, metavar="MS",
                         help="minimum sample length in ms (default: 200)")
+    parser.add_argument("--gate-db", type=float, default=10.0, metavar="DB",
+                        help="soft noise gate threshold in dB above the "
+                             "measured noise floor (default: 10.0; "
+                             "0 disables)")
+    parser.add_argument("--max-boost-db", type=float, default=18.0,
+                        metavar="DB", help="maximum normalization boost in "
+                                           "dB applied to quiet takes "
+                                           "(default: 18.0)")
+    parser.add_argument("--highpass-hz", type=float, default=100.0,
+                        metavar="HZ", help="high-pass cutoff in Hz removing "
+                                           "fan rumble / low-frequency hum "
+                                           "(default: 100.0; 0 disables)")
+    parser.add_argument("--amp-db", type=float, default=0.0, metavar="DB",
+                        help="manual final gain in dB applied after the "
+                             "noise gate, soft-limited at 0.89 peak "
+                             "(default: 0.0)")
+    parser.add_argument("--auto-approve", action="store_true",
+                        help="skip the review step: saved takes advance "
+                             "immediately (for scripting/headless tests)")
+    parser.add_argument("--no-preview-sound", action="store_true",
+                        help="do not auto-play the preview of a saved take")
     parser.add_argument("--capture-cmd", default=None, metavar="CMD",
                         help="capture command (default: parec raw s16le)")
     parser.add_argument("--device", default=None, metavar="DEV",
@@ -160,7 +192,7 @@ def _parse_args(argv=None):
     args.keys_list = keys
 
     if args.output is None:
-        args.output = os.path.join(_REPO_ROOT, "samples")
+        args.output = default_output_dir()
     return args
 
 
@@ -179,6 +211,10 @@ class RecorderApp:
         self.running = False
         self.saving = False
         self.cooling = False
+        # Review state (SPEC 11.6): after a successful save the app waits for
+        # approve/redo/skip instead of advancing immediately. None when not
+        # reviewing; otherwise (key, take_index, path).
+        self.review = None
         self.engine = RecorderEngine(
             capture_cmd=args.capture_cmd,
             ring_ms=args.pre_roll_ms,
@@ -187,12 +223,25 @@ class RecorderApp:
             pre_ms=args.pre_ms,
             tail_ms=args.tail_ms,
             min_ms=args.min_ms,
+            highpass_hz=args.highpass_hz,
+            gate_db=args.gate_db,
+            max_boost_db=args.max_boost_db,
+            final_gain_db=args.amp_db,
             device=args.device)
 
         self._build_window()
         self._build_left_pane()
         self._build_settings_row()
         self._refresh_cells()
+        # SPEC 11.7: create the output folder on startup (default is now
+        # ~/Documents/sample-recorder/); genuine failures such as permission
+        # denied surface in the status bar instead of crashing the app.
+        try:
+            os.makedirs(self.out_dir, exist_ok=True)
+        except OSError as exc:
+            self._set_status("Cannot create output dir %s: %s"
+                             % (self.out_dir, exc))
+            return
         self._set_status(
             "Ready — press Start, then hit the highlighted key. "
             "Takes are numbered from 0.", markup=True)
@@ -252,6 +301,13 @@ class RecorderApp:
         self.toggle_btn = Gtk.ToggleButton(label="Start")
         self.toggle_btn.connect("toggled", self._on_toggle)
         btn_box.pack_start(self.toggle_btn, False, False, 0)
+        self.approve_btn = Gtk.Button(label="Approve")
+        self.approve_btn.connect("clicked", self._on_approve)
+        self.approve_btn.set_sensitive(False)
+        btn_box.pack_start(self.approve_btn, False, False, 0)
+        self.play_preview_btn = Gtk.Button(label="Play preview")
+        self.play_preview_btn.connect("clicked", self._on_play_preview)
+        btn_box.pack_start(self.play_preview_btn, False, False, 0)
         for label, handler in (
                 ("Redo last", self._on_redo),
                 ("Skip key", self._on_skip),
@@ -330,6 +386,27 @@ class RecorderApp:
         self.min_spin.set_value(self.args.min_ms)
         self.min_spin.connect("value-changed", self._on_min_changed)
         row.attach(self.min_spin, 3, 1, 1, 1)
+
+        # Manual amplification (SPEC 11.6): applied live to the engine after
+        # the noise gate, soft-limited at 0.89 peak.
+        row.attach(Gtk.Label(label="Amp (dB):"), 4, 1, 1, 1)
+        self.amp_spin = Gtk.SpinButton.new_with_range(-24, 24, 0.5)
+        self.amp_spin.set_value(self.args.amp_db)
+        self.amp_spin.connect("value-changed", self._on_amp_changed)
+        row.attach(self.amp_spin, 5, 1, 1, 1)
+
+        # Noise handling (SPEC 11.5): applied live to the engine.
+        row.attach(Gtk.Label(label="Gate (dB):"), 6, 1, 1, 1)
+        self.gate_spin = Gtk.SpinButton.new_with_range(0, 30, 1)
+        self.gate_spin.set_value(self.args.gate_db)
+        self.gate_spin.connect("value-changed", self._on_gate_changed)
+        row.attach(self.gate_spin, 7, 1, 1, 1)
+
+        row.attach(Gtk.Label(label="Boost max (dB):"), 8, 1, 1, 1)
+        self.boost_spin = Gtk.SpinButton.new_with_range(3, 36, 1)
+        self.boost_spin.set_value(self.args.max_boost_db)
+        self.boost_spin.connect("value-changed", self._on_boost_changed)
+        row.attach(self.boost_spin, 9, 1, 1, 1)
 
         frame.add(row)
         self.root.pack_start(frame, False, False, 0)
@@ -500,6 +577,28 @@ class RecorderApp:
     # -- key handling --------------------------------------------------------
     def _on_key_press(self, window, event):
         name = Gdk.keyval_name(event.keyval)
+        if self.review is not None:
+            # SPEC 11.6 review bindings: a/Return approve, r redo, p replay,
+            # s skip; everything else (including capture keys) is ignored.
+            mods = event.state & (Gdk.ModifierType.CONTROL_MASK
+                                  | Gdk.ModifierType.MOD1_MASK
+                                  | Gdk.ModifierType.SUPER_MASK
+                                  | Gdk.ModifierType.SHIFT_MASK)
+            if mods:
+                return True
+            if name in ("a", "A", "Return", "KP_Enter"):
+                self._on_approve(None)
+                return True
+            if name in ("r", "R"):
+                self._on_redo_review()
+                return True
+            if name in ("p", "P"):
+                self._on_replay()
+                return True
+            if name in ("s", "S"):
+                self._on_skip_review()
+                return True
+            return True  # ignore all other keys while reviewing
         if name == "Escape":
             if self.running:
                 self.toggle_btn.set_active(False)  # -> pause
@@ -558,6 +657,16 @@ class RecorderApp:
         peak = self.engine.stats.get("last_peak", 0.0)
         db = -60.0 if peak <= 0.0 else 20.0 * math.log10(peak)
         self.history.append((key, take, path))
+        if not self.args.auto_approve:
+            # SPEC 11.6: review step — wait for approve/redo/skip before the
+            # progression advances; capture stays disabled while reviewing.
+            # Bookkeeping (done counter + state file) happens only on
+            # approval, so an un-approved take never counts as complete.
+            self.review = (key, take, path)
+            self.approve_btn.set_sensitive(True)
+            self._set_status(self._review_text(key, take, db), markup=True)
+            self._play_preview(path)
+            return False
         self.done[key] = min(self.takes, self.done.get(key, 0) + 1)
         self._set_status("Saved %s take %d (peak %.1f dBFS)"
                          % (_key_label(key), take, db))
@@ -579,12 +688,130 @@ class RecorderApp:
         GLib.timeout_add(COOLDOWN_MS, self._end_cooldown)
         return False
 
+    # -- review / preview (SPEC 11.6) -----------------------------------------
+    def _review_text(self, key, take, db):
+        stats = self.engine.last_stats or {}
+        snr = stats.get("snr_db")
+        gain = stats.get("gain_db")
+        amp = stats.get("final_gain_db", self.args.amp_db)
+        parts = ["Saved %s take %d" % (_key_label(key), take)]
+        if snr is not None:
+            parts.append("SNR %.0f dB" % snr)
+        if gain is not None:
+            parts.append("gain %+.0f dB" % gain)
+        if amp:
+            parts.append("amp %+.1f dB" % amp)
+        text = " — ".join(parts) + " (peak %.1f dBFS)" % db
+        if snr is not None and snr < 18.0:
+            text += (" ⚠ low signal — move the mic closer or raise input gain")
+        return text + " — A/Enter approve, R redo, P replay, S skip"
+
+    def _play_preview(self, path):
+        """Auto-play the saved take; never blocks or crashes the GUI."""
+        if self.args.no_preview_sound:
+            return
+        override = os.environ.get("TYPENOISE_RECORDER_PLAY_CMD")
+        try:
+            if override:
+                cmd = shlex.split(override) + [path]
+            else:
+                player = shutil.which("paplay") or shutil.which("pw-play")
+                if not player:
+                    return
+                cmd = [player, path]
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        except Exception:
+            pass  # preview is best-effort
+
+    def _on_approve(self, _button):
+        if self.review is None:
+            return
+        key, take, path = self.review
+        self.review = None
+        self.approve_btn.set_sensitive(False)
+        # The take counts as complete only now, at approval time.
+        self.done[key] = min(self.takes, self.done.get(key, 0) + 1)
+        self._advance_after_review(key, take)
+
+    def _on_redo_review(self):
+        """Delete the just-saved WAV and re-arm the same take."""
+        if self.review is None:
+            return
+        key, take, path = self.review
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except OSError as exc:
+            self._set_status("Could not delete %s: %s" % (path, exc))
+            return
+        # undo the history entry added by _on_saved for this take; the done
+        # counter was never incremented (approval-time bookkeeping only).
+        if (self.history and self.history[-1][0] == key
+                and self.history[-1][1] == take):
+            self.history.pop()
+        self.review = None
+        self.approve_btn.set_sensitive(False)
+        self.key_index = self.keys.index(key)
+        self.take_index = take
+        self._save_state()
+        self._refresh_cells()
+        self._update_target_status()
+
+    def _on_replay(self):
+        if self.review is not None:
+            self._play_preview(self.review[2])
+
+    def _on_skip_review(self):
+        """Skip the key: keep the take, move to the next incomplete slot."""
+        if self.review is None:
+            return
+        key, take, path = self.review
+        self.review = None
+        self.approve_btn.set_sensitive(False)
+        self.key_index += 1
+        self.take_index = 0
+        self._advance_to_incomplete()
+        self._save_state()
+        self._refresh_cells()
+        if self._current_key() is not None:
+            self._update_target_status()
+        else:
+            self._set_status("All keys complete — build the pack or "
+                             "record again.", markup=True)
+
+    def _advance_after_review(self, key, take):
+        """Progression advance after approving a take (old immediate flow)."""
+        if self.done[key] >= self.takes:
+            self.key_index += 1
+            self.take_index = 0
+        else:
+            self.take_index += 1
+        self._advance_to_incomplete()
+        self._save_state()
+        self._refresh_cells()
+        if self._current_key() is not None:
+            self._update_target_status()
+        else:
+            self._set_status("All keys complete — build the pack or "
+                             "record again.", markup=True)
+        self.cooling = True
+        GLib.timeout_add(COOLDOWN_MS, self._end_cooldown)
+
+    def _on_play_preview(self, _button):
+        if self.review is not None:
+            self._play_preview(self.review[2])
+
     def _end_cooldown(self):
         self.cooling = False
         return False
 
     # -- buttons -------------------------------------------------------------
     def _on_redo(self, _button):
+        if self.review is not None:
+            self._on_redo_review()  # redo acts on the take under review
+            return
         if not self.history:
             self._set_status("Nothing to redo yet.")
             return
@@ -613,6 +840,10 @@ class RecorderApp:
         self._update_target_status()
 
     def _on_delete_last(self, _button):
+        if self.review is not None:
+            self._set_status("Take is under review — use R (redo) or "
+                             "A/Enter (approve) first.")
+            return
         if not self.history:
             self._set_status("Nothing to delete yet.")
             return
@@ -689,6 +920,15 @@ class RecorderApp:
     def _on_min_changed(self, spin):
         self.engine.min_ms = int(spin.get_value())
 
+    def _on_amp_changed(self, spin):
+        self.engine.final_gain_db = float(spin.get_value())
+
+    def _on_gate_changed(self, spin):
+        self.engine.gate_db = float(spin.get_value())
+
+    def _on_boost_changed(self, spin):
+        self.engine.max_boost_db = float(spin.get_value())
+
     def _on_choose_output(self, _button):
         dialog = Gtk.FileChooserDialog(
             title="Choose output folder", parent=self.window,
@@ -730,6 +970,7 @@ def _run_check(args):
         sys.stderr.write("widget build failed: %s\n" % exc)
         return 1
     del app  # never shown, engine never started
+    print("OUTPUT %s" % args.output)
     print("CHECK OK keys=%d takes=%d" % (len(args.keys_list), args.takes))
     return 0
 

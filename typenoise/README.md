@@ -132,12 +132,23 @@ kdenlive-record-samples          # after ./scripts/install.sh (also in the app m
 python3 recorder/app.py          # straight from the repo
 ```
 
+Takes are saved to `~/Documents/sample-recorder/` by default (created on
+startup — recordings no longer land inside the repo); override with
+`--output DIR`.
+
 Workflow: record your takes → build a pack with `tools/build_pack.py` (the **Build pack…** button does
 this for you) → set the generator's **Sample pack** parameter to the pack name or path. The Settings row also
 exposes **Tail (ms)** (default 250 — audio kept after the click, preserving key-release and decay) and
 **Min (ms)** (default 200 — minimum sample length), matching `--tail-ms` / `--min-ms`. Note: samples recorded
 before the trim fix were cut at the source — re-record them. Usage details, presets and troubleshooting:
 [`recorder/README.md`](recorder/README.md).
+
+Each saved take is now auto-played for review before it counts: approve with **A**/**Enter**, redo with **R**,
+replay with **P**, skip with **S**; the **Amp (dB)** spinbutton (`--amp-db`) adds a soft-limited manual gain
+after the noise gate. Use `--auto-approve` (and `--no-preview-sound`) to keep the old immediate-advance flow
+for scripting and headless tests. Noise handling is on by default — 100 Hz high-pass, a 10 dB soft noise gate
+(`--gate-db`) and an 18 dB boost cap (`--max-boost-db`) stop quiet takes from amplifying fan/coil noise; a
+low-SNR take shows a warning, but raising the input gain or moving the mic closer is still the best fix.
 
 Headless end-to-end test (Xvfb + xdotool, no display needed):
 

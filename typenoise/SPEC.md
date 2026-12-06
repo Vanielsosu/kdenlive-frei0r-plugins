@@ -345,3 +345,99 @@ all values pass through to the engine. Existing flags keep working.
 - `tests/recorder/run_gui_test.sh`: duration assertion becomes 0.70–0.95 s; keep the rest.
 - `recorder/README.md` + top-level `README.md`: document "Tail (ms)" / "Min (ms)" and note that samples
   recorded before this fix are cut at the source and must be re-recorded.
+
+## 11.5 Noise handling fix (round 3)
+
+**Problem** (user report): the recorder "amplifies and preserves coil whine, fan noise". Cause: every take is peak-normalized to
+−3 dBFS. Quiet takes (low input gain / distant mic) therefore get boosted by tens of dB, lifting the room noise (fan rumble,
+low-frequency coil whine, hiss) into the audible range; the 250 ms tail keeps that noise after the click. New takes show
+noise floors from −54 dBFS down to −17 dBFS after normalization, with spectra dominated by 40–210 Hz rumble.
+
+**New processing contract** — replace the engine's `trim_normalize` path with a module-level
+`process_window(samples, peak_dbfs=-3.0, pre_ms=15, tail_ms=250, min_ms=200, threshold_ratio=0.02,
+threshold_floor=0.0005, highpass_hz=100.0, gate_db=10.0, max_boost_db=18.0) -> (out_samples, stats)`:
+1. empty input → `([], stats)`.
+2. **High-pass**: if `highpass_hz > 0`, apply TWO cascaded 2nd-order Butterworth biquads (4th-order total; RBJ cookbook,
+   Q=1/sqrt(2), Direct Form I) at `highpass_hz` (48 kHz); a single 2nd-order section is not steep enough (measured
+   60 Hz/100 Hz attenuation only 0.169, two passes 0.081). This removes fan rumble / low-frequency hum before anything else.
+   Expose `highpass(samples, cutoff_hz)` helper (cascade of the two sections).
+3. **Noise floor**: 10 ms RMS windows over the whole window; `noise = 20*log10(percentile20(rms_values))` (0 → −120).
+4. **Gain with boost cap**: `raw_peak = max(abs(hp))`; `gain_db = min(peak_dbfs - 20*log10(raw_peak), max_boost_db)`
+   (raw peak 0 → 0 dB), scale the whole window by `10**(gain_db/20)`. This is the fix for over-amplification: quiet takes are
+   never boosted more than `max_boost_db`.
+5. **Trim** exactly as §11.4 (relative threshold on the scaled window, 15 ms pre, 250 ms tail, ≥200 ms min).
+6. **Soft noise gate** (if `gate_db > 0` and noise floor > 0): `hi = noise_lin * gain_lin * 10**(gate_db/20)`,
+   `lo = hi/2`; per sample `a=|v|`: `a>=hi` keep; `a<=lo` → 0; else `v *= (a-lo)/(hi-lo)`. This zeroes fan/whine in the
+   quiet parts and in the tail, while leaving the click and its decay untouched.
+7. `stats` dict: `raw_peak_dbfs`, `noise_floor_dbfs`, `snr_db = raw_peak_dbfs - noise_floor_dbfs`, `gain_db`,
+   `gate_db`, `highpass_hz`, `duration_s` (final). Engine stores it as `engine.last_stats` for the UI.
+
+**Engine defaults**: `ring_ms=400, post_ms=500, peak_dbfs=-3.0, pre_ms=15, tail_ms=250, min_ms=200,
+threshold_ratio=0.02, threshold_floor=0.0005, highpass_hz=100.0, gate_db=10.0, max_boost_db=18.0` (all constructor kwargs;
+backward compatible). Tests for trim/gain must pass explicit `highpass_hz=0, gate_db=0, max_boost_db=60` to isolate behavior.
+
+**CLI/GUI**: `--gate-db` (default 10, 0 disables), `--max-boost-db` (default 18), `--highpass-hz` (default 100, 0 disables);
+settings row adds "Gate (dB)" (0–30, step 1) and "Boost max (dB)" (3–36, step 1) spinbuttons wired live to the engine.
+After each save the status shows e.g. `Saved H take 1 (SNR 26 dB, gain +6 dB)`; when `snr_db < 18` append
+`⚠ low signal — move the mic closer or raise input gain`. Keep everything else unchanged.
+
+**Tests** (add to `tests/recorder/test_audio_engine.py`, keep existing green):
+- gain cap: 0.05-peak click window, defaults → output peak ≈ 0.397 (−8 dBFS, i.e. +18 dB max), `stats.gain_db == 18.0`.
+- noise gate: 0.9 s window with 0.2-peak click at 0.2 s + 100 Hz 0.01 sine + 0.002 white noise → tail RMS after gate
+  < 0.001 while click region stays > 0.1.
+- high-pass: `highpass()` on a 60 Hz 0.5-amplitude sine → filtered peak < 0.1.
+- SNR stats: click + noise → `stats['snr_db']` within 5 dB of expected.
+**Docs**: recorder README section "Noise handling (Gate / Boost max)" + top README note; mention raising input gain /
+moving mic closer is still the best fix. Existing noisy recordings must be re-recorded.
+
+## 11.6 Preview + approval after each take, manual amplification
+
+**Goal** (user request): after each recorded take the user must hear a preview and explicitly APPROVE it before the app moves
+on (with the §11.5 noise fixes already applied), and there must be a manual amplification control.
+
+**Engine (`recorder/audio.py`)**: `process_window(...)` and `RecorderEngine` gain a final manual gain parameter
+`final_gain_db=0.0` (range −24..+24): after the gate, scale samples by `10**(final_gain_db/20)`, then apply a soft-limit
+guard: if the resulting peak > 0.89, scale the whole sample down by `0.89/peak`. `stats` gains
+`final_gain_db` and `final_peak_dbfs`.
+
+**App (`recorder/app.py`)**:
+- CLI: `--amp-db` (float, default 0.0), `--auto-approve` (bool, default off — for headless tests/back-compat),
+  `--no-preview-sound` (bool, default off), and env override `TYPENOISE_RECORDER_PLAY_CMD`.
+- Settings row: add "Amp (dB)" spinbutton (−24..24, step 0.5, default args.amp_db) wired live to the engine; it applies to
+  the next take (and to the preview of a re-recorded take).
+- New flow: on a successful capture the take is saved as before, then the app enters REVIEW state for that take:
+  - auto-play the saved WAV as a preview (prefer `paplay <file>`, fall back to `pw-play <file>`; start detached with
+    `subprocess.Popen`, stop/ignore errors when no audio server; never block the UI; skip if `--no-preview-sound`);
+  - status line: `Take H 1/2 ready — preview playing (SNR 26 dB, gain +6 dB, amp 0 dB) — A/Enter = approve, R = redo, P = play again, S = skip key`
+    (append `⚠ low signal — move the mic closer or raise input gain` when `stats['snr_db'] < 18`);
+  - key handling in REVIEW state: `a`/`Return` approve → advance to next take/key (existing progression); `r` redo →
+    delete the saved WAV and re-arm the same take; `p` replay the preview; `s` skip key (existing skip); other keys ignored;
+  - add buttons: "Approve", "Play preview" (and keep Pause, Redo last, Skip key, Delete last); Approve disabled until review;
+  - when `--auto-approve` is passed, behave like the old flow (save → advance immediately) so `tests/recorder/run_gui_test.sh`
+    keeps working without key approvals.
+- `tests/recorder/run_gui_test.sh`: launch the app with additional `--auto-approve --no-preview-sound` (deterministic headless);
+  everything else unchanged (4 WAVs, screenshot, `GUI TEST PASSED`).
+
+**Tests/docs**: unit tests for `final_gain_db` (positive gain raises peak, negative lowers it, soft-limit keeps peak ≤ 0.89);
+recorder README + top-level README sections on preview/approve keys, Amp setting, and that preview uses paplay/pw-play;
+SPEC acceptance updated: manual Xvfb check that a take is saved, preview does not crash without audio server, Approve advances
+and Redo re-records.
+
+## 11.7 Default sample folder (user request, round 4)
+
+The recorder currently defaults its output to `<repo>/samples`, which puts recorded takes inside the cloned git repository. Change the default output folder to:
+`~/Documents/sample-recorder/` (expanded with `os.path.expanduser` at runtime, so tests can override `HOME`).
+
+Contract:
+- `RecorderEngine`/app default `--output` = `os.path.expanduser("~/Documents/sample-recorder")`; the directory is created automatically (`os.makedirs(..., exist_ok=True)`) on app start when it does not exist; `--output DIR` still overrides it.
+- `.recorder_state.json` stays inside the output dir (unchanged).
+- `--check` prints one extra line: `OUTPUT <expanded absolute path>` (before/after the existing keys/takes line; parse-friendly, exactly two tokens).
+- GUI "Output:" entry shows the expanded absolute path; choosing a folder overrides for this session (unchanged).
+- `tools/build_pack.py` continues to be invoked with `--input <output dir>`.
+- Docs: `recorder/README.md` and top-level `README.md` state the new default path; remove any implication that samples land inside the repo.
+- Tests: extend `tests/recorder/test_app_check.py`:
+  1. `--check` output contains a line matching `^OUTPUT /` and endswith `Documents/sample-recorder` for the normal environment;
+  2. with env `HOME=<temp dir>`, `OUTPUT == <temp>/Documents/sample-recorder`;
+  3. `--check` still prints `CHECK OK keys=<n> takes=<n>`.
+  Keep GUI E2E (`run_gui_test.sh`) and unit tests green; it passes `--output` explicitly so nothing else changes.
+- Acceptance: `python3 recorder/app.py --check | grep -c '^OUTPUT '` = 1; isolated-HOME check shows the temp HOME path; unit tests `OK`; GUI E2E `GUI TEST PASSED`; a real-ish smoke run with default output + fake capture writes `<HOME>/Documents/sample-recorder/<key>_0.wav`, and no WAV is written under the repo `samples/` directory.
