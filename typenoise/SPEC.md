@@ -470,3 +470,24 @@ App contract (`recorder/app.py`):
   3. `test_process_window_reports_denoise_stats`: stats contains `denoise_db` / `denoise_reduction_db` keys; with denoise_db=0 they are 0.
   Keep all existing 15 tests green.
 - Acceptance: unit tests `OK` (18); `python3 recorder/app.py --check` unchanged; GUI E2E `GUI TEST PASSED`; a measured demo on the real noisy take `~/Documents/sample-recorder/a_0.wav` reports (write `tests/out/denoise_demo.txt`): tail noise floor before/after in dBFS and the reduction, plus click peak before/after; reduce noise floor by >= 6 dB without losing the click (Peak retained >= 80%).
+
+## 11.9 Start delay + pre-roll clearing (round 6)
+
+User asked: "add a bit delay before record 200ms or something to not record mouse/keyboard clicks before record starts". The recorder currently starts capturing the ring buffer immediately and reuses 400 ms of pre-roll, so the mouse click on Start (and the Enter/approve key between takes) can end up inside the recorded WAV. Fix in two layers.
+
+Engine (`recorder/audio.py`):
+- Add thread-safe `clear_ring()`: empties the pre-roll ring buffer (guard with the existing lock if one exists; otherwise add a `threading.Lock` around ring append/read paths). Safe to call when not started (no-op).
+- Add `buffered_ms() -> int`: number of pre-roll milliseconds currently buffered (ring samples / RATE * 1000).
+- No behaviour change otherwise; `start()` still begins the reader thread.
+
+App (`recorder/app.py`):
+- CLI `--start-delay-ms` (int, default 200, range 0..1000, metavar MS, help "delay before recording starts after Start, to avoid capturing the mouse click (0 disables)").
+- GUI: THIRD settings row below the Tail/Min/Amp/Gate/Boost row: label `Start delay (ms):` + `Gtk.SpinButton.new_with_range(0, 1000, 50)` value `args.start_delay_ms`, stored as `self.start_delay_spin`; handler updates `self.start_delay_ms` live.
+- Start/Pause button behaviour when starting: do NOT call `engine.start()` immediately. If `start_delay_ms > 0`: set status text `Recording starts in {ms} ms — get ready…`, call `GLib.timeout_add(start_delay_ms, self._begin_recording)` (one-shot; store the source id so a second click can cancel it); `_begin_recording` clears the ring (`engine.clear_ring()`), calls `engine.start()`, then restores normal status ("Recording — press <key> now …") and returns False. If `start_delay_ms == 0`: clear ring + start immediately (old behaviour). Clicking Start/Pause while the delay is pending must cancel it and return to idle without starting.
+- After each take is handled (approve path, auto-approve path, redo, skip, delete-last) and the next key is armed, call `engine.clear_ring()` if the engine is running, so the approve press (Enter/A/click) sound is not part of the next take's pre-roll.
+- Status/HUD: nothing else required.
+- Docs: `recorder/README.md` — new subsection "Start delay and click-free takes": default 200 ms delay after Start (0 disables, `--start-delay-ms`), why (mouse click on Start), pre-roll cleared after every approved/redone/skipped take (approve key not captured), tips (increase to 400–500 ms if your mouse is noisy); table row. Top `README.md`: one sentence in the recorder section.
+- Tests:
+  - `tests/recorder/test_audio_engine.py`: `test_clear_ring_drops_preroll` — start engine with existing fake capture, wait until `buffered_ms() > 150`, call `clear_ring()`, assert `buffered_ms() == 0`, then `trigger()` still works (returns True, WAV written with duration >= 0.5 s). Keep all 21 existing tests green (now 22).
+  - `tests/recorder/test_app_check.py`: `--check` additionally prints `DELAY <ms>` (the effective start delay; default 200; respects `--start-delay-ms 0`) and tests assert `DELAY 200` and `DELAY 0` lines present with `--start-delay-ms 0` override. Keep GUI E2E green: it launches with `--start-delay-ms 250` (explicit) and still gets `GUI TEST PASSED`.
+Acceptance: unit tests 22 OK; `--check` shows `DELAY 200`; GUI E2E PASSED with delayed start; `tests/run_all.sh` ALL TESTS PASSED; `scripts/verify.sh` VERIFY OK; Lead manual Xvfb check: clicking Start keeps status "Recording starts in … ms" for ~200 ms before engine starts (screenshot optional).

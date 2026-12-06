@@ -61,6 +61,41 @@ class TestAudioEngine(unittest.TestCase):
         self.assertGreaterEqual(peak, 0.55)
         self.assertLessEqual(peak, 0.78)
 
+    def test_clear_ring_drops_preroll(self):
+        # SPEC 11.9: clear_ring() empties the pre-roll; trigger still works
+        import time
+        self.engine = RecorderEngine(ring_ms=400, post_ms=400)
+        self.engine.start()
+        deadline = time.time() + 2.0
+        while time.time() < deadline and self.engine.buffered_ms() <= 150:
+            time.sleep(0.02)
+        self.assertGreater(self.engine.buffered_ms(), 150,
+                           'pre-roll never filled past 150 ms within 2 s')
+        self.engine.clear_ring()
+        self.assertEqual(self.engine.buffered_ms(), 0)
+        # let the ring refill a little: with post_ms=400 the collect window
+        # is [trigger - ring, trigger + post] clamped by what is buffered,
+        # so >= 150 ms of fresh pre-roll keeps the WAV comfortably >= 0.5 s
+        deadline = time.time() + 1.0
+        while time.time() < deadline and self.engine.buffered_ms() < 150:
+            time.sleep(0.02)
+        self.assertTrue(self.engine.trigger())
+        path = os.path.join(OUT_DIR, 'rec_clear.wav')
+        if os.path.exists(path):
+            os.remove(path)
+        # wait for the worker to produce a sample (save_sample blocks up to
+        # post_ms + ring_ms + 0.5 s internally, like test_trigger_saves_wav)
+        self.assertTrue(self.engine.save_sample(path))
+        try:
+            self.assertGreater(os.path.getsize(path), 0)
+            with wave.open(path, 'rb') as w:
+                nframes = w.getnframes()
+            duration = nframes / 48000.0
+            self.assertGreaterEqual(duration, 0.5)
+        finally:
+            if os.path.exists(path):
+                os.remove(path)
+
     def test_no_trigger_no_file(self):
         import time
         self.engine = RecorderEngine(ring_ms=300, post_ms=400)

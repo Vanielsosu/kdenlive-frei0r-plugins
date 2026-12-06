@@ -71,6 +71,7 @@ setsid env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE -u XDG_SESSION_DESKTOP \
     -u DBUS_SESSION_BUS_ADDRESS \
     python3 recorder/app.py \
         --keys h,e,l,o --takes 1 \
+        --start-delay-ms 250 \
         --output "$OUT_DIR" \
         --capture-cmd "python3 $ROOT/tests/recorder/fake_capture.py" \
         --autostart --no-build-button --auto-approve --no-preview-sound \

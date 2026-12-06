@@ -52,6 +52,22 @@ class TestAppCheck(unittest.TestCase):
                          "stderr: %s" % (proc.stderr or "").strip())
         self.assertIn("CHECK OK keys=39 takes=2", proc.stdout)
 
+    def test_check_start_delay_default(self):
+        """SPEC 11.9: --check prints the effective start delay (default 200)."""
+        proc = _run_check([])
+        self._require_display(proc)
+        self.assertEqual(proc.returncode, 0,
+                         "stderr: %s" % (proc.stderr or "").strip())
+        self.assertRegex(proc.stdout, r"(?m)^DELAY 200$")
+
+    def test_check_start_delay_zero(self):
+        """SPEC 11.9: --start-delay-ms 0 is respected and reported."""
+        proc = _run_check(["--start-delay-ms", "0"])
+        self._require_display(proc)
+        self.assertEqual(proc.returncode, 0,
+                         "stderr: %s" % (proc.stderr or "").strip())
+        self.assertRegex(proc.stdout, r"(?m)^DELAY 0$")
+
     def test_check_output_line_default(self):
         """SPEC 11.7: --check prints exactly one OUTPUT line with the
         default folder ~/Documents/sample-recorder/ (absolute)."""

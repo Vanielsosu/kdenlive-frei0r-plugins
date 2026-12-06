@@ -438,6 +438,10 @@ class RecorderEngine:
                           + CHUNK_SAMPLES * 2)
         self._total = 0
         self._lock = threading.Lock()
+        # SPEC 11.9: explicit alias for the ring-buffer lock; the reader
+        # thread, trigger/collect and clear_ring/buffered_ms all mutate or
+        # read _buf under this same mutex (never held during blocking I/O).
+        self._ring_lock = self._lock
         self._cond = threading.Condition(self._lock)
         self._stats = {'chunks': 0, 'dropped': 0, 'last_peak': 0.0}
         self._ready = queue.Queue()
@@ -490,6 +494,22 @@ class RecorderEngine:
         for w in workers:
             if w.is_alive():
                 w.join(timeout=2)
+
+    # -- pre-roll control (SPEC 11.9) ---------------------------------------
+    def clear_ring(self):
+        """Empty the pre-roll ring buffer under the lock.
+
+        Safe no-op when never started (the deque simply stays empty).
+        Used by the app for delayed start and between takes so mouse /
+        approve-key clicks are not part of the next take's pre-roll.
+        """
+        with self._ring_lock:
+            self._buf.clear()
+
+    def buffered_ms(self):
+        """Milliseconds of audio currently held in the pre-roll ring."""
+        with self._ring_lock:
+            return int(len(self._buf) / RATE * 1000)
 
     # -- capture ------------------------------------------------------------
     def _read_loop(self):

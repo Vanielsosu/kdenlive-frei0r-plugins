@@ -161,6 +161,10 @@ def _parse_args(argv=None):
     parser.add_argument("--denoise-db", type=float, default=12.0,
                         metavar="DB", help="spectral noise cleanup amount "
                                            "in dB (0 disables)")
+    parser.add_argument("--start-delay-ms", type=int, default=200,
+                        metavar="MS", help="delay before recording starts "
+                                           "after Start, to avoid capturing "
+                                           "the mouse click (0 disables)")
     parser.add_argument("--auto-approve", action="store_true",
                         help="skip the review step: saved takes advance "
                              "immediately (for scripting/headless tests)")
@@ -184,6 +188,8 @@ def _parse_args(argv=None):
 
     if not 1 <= args.takes <= 9:
         parser.error("--takes must be between 1 and 9")
+    if not 0 <= args.start_delay_ms <= 1000:
+        parser.error("--start-delay-ms must be between 0 and 1000")
     if args.keys is not None:
         keys = [k.strip() for k in args.keys.split(",") if k.strip()]
         if not keys:
@@ -214,6 +220,11 @@ class RecorderApp:
         self.running = False
         self.saving = False
         self.cooling = False
+        # SPEC 11.9: delayed start so the Start mouse click is not captured;
+        # _start_timeout_id holds the pending GLib timeout source (None when
+        # no delayed start is pending).
+        self.start_delay_ms = args.start_delay_ms
+        self._start_timeout_id = None
         # Review state (SPEC 11.6): after a successful save the app waits for
         # approve/redo/skip instead of advancing immediately. None when not
         # reviewing; otherwise (key, take_index, path).
@@ -420,6 +431,15 @@ class RecorderApp:
         self.boost_spin.connect("value-changed", self._on_boost_changed)
         row.attach(self.boost_spin, 9, 1, 1, 1)
 
+        # Start delay (SPEC 11.9): recording begins this many ms after the
+        # Start click so the mouse click itself is not captured; 0 disables.
+        row.attach(Gtk.Label(label="Start delay (ms):"), 0, 2, 1, 1)
+        self.start_delay_spin = Gtk.SpinButton.new_with_range(0, 1000, 50)
+        self.start_delay_spin.set_value(self.args.start_delay_ms)
+        self.start_delay_spin.connect("value-changed",
+                                      self._on_start_delay_changed)
+        row.attach(self.start_delay_spin, 1, 2, 1, 1)
+
         frame.add(row)
         self.root.pack_start(frame, False, False, 0)
 
@@ -510,12 +530,22 @@ class RecorderApp:
 
     # -- engine control ------------------------------------------------------
     def _on_toggle(self, button):
+        if self._start_timeout_id is not None:
+            # SPEC 11.9: a delayed start is pending — any click on the
+            # Start/Pause toggle cancels it and returns to idle.
+            self._cancel_start_delay()
+            return
         if button.get_active():
             self._start()
         else:
             self._pause()
 
     def _start(self):
+        # SPEC 11.9: clicking Start/Pause while a delayed start is pending
+        # cancels it and returns to idle without starting the engine.
+        if self._start_timeout_id is not None:
+            self._cancel_start_delay()
+            return
         try:
             os.makedirs(self.out_dir, exist_ok=True)
         except OSError as exc:
@@ -528,7 +558,17 @@ class RecorderApp:
             self.done = {k: 0 for k in self.keys}
             self.key_index = 0
             self.take_index = 0
+        if self.start_delay_ms > 0:
+            # Delayed start: keep the button armed, show the countdown and
+            # let _begin_recording() clear the pre-roll ring and start.
+            self._set_status(
+                "Recording starts in %d ms — get ready…"
+                % self.start_delay_ms)
+            self._start_timeout_id = GLib.timeout_add(
+                self.start_delay_ms, self._begin_recording)
+            return
         try:
+            self.engine.clear_ring()  # SPEC 11.9: drop any stale pre-roll
             self.engine.start()
         except Exception as exc:
             self._set_status("Capture failed to start: %s" % exc)
@@ -543,6 +583,39 @@ class RecorderApp:
         else:
             self._update_target_status()
         GLib.timeout_add(100, self._tick_level)
+
+    def _cancel_start_delay(self):
+        """Abort a pending delayed start and return to idle."""
+        if self._start_timeout_id is not None:
+            try:
+                GLib.source_remove(self._start_timeout_id)
+            except Exception:
+                pass  # already fired or removed
+            self._start_timeout_id = None
+        if self.toggle_btn.get_active():
+            self.toggle_btn.set_active(False)  # -> _pause() side effects
+        self.toggle_btn.set_label("Start")
+        self.level_bar.set_fraction(0.0)
+        self._set_status("Ready — press Start, then hit the highlighted key. "
+                         "Takes are numbered from 0.", markup=True)
+
+    def _begin_recording(self):
+        """One-shot delayed start (SPEC 11.9): clear pre-roll, start engine."""
+        self._start_timeout_id = None
+        try:
+            if self.engine:
+                self.engine.clear_ring()
+            self.engine.start()
+        except Exception as exc:
+            self._set_status("Capture failed to start: %s" % exc)
+            self.toggle_btn.set_active(False)
+            return False
+        self.running = True
+        self.toggle_btn.set_label("Pause")
+        self._advance_to_incomplete()
+        self._update_target_status()
+        GLib.timeout_add(100, self._tick_level)
+        return False
 
     def _pause(self):
         self.running = False
@@ -698,6 +771,7 @@ class RecorderApp:
         # 350 ms cooldown before the next trigger is accepted.
         self.cooling = True
         GLib.timeout_add(COOLDOWN_MS, self._end_cooldown)
+        self._clear_preroll_if_running()
         return False
 
     # -- review / preview (SPEC 11.6) -----------------------------------------
@@ -749,6 +823,7 @@ class RecorderApp:
         # The take counts as complete only now, at approval time.
         self.done[key] = min(self.takes, self.done.get(key, 0) + 1)
         self._advance_after_review(key, take)
+        self._clear_preroll_if_running()
 
     def _on_redo_review(self):
         """Delete the just-saved WAV and re-arm the same take."""
@@ -773,6 +848,7 @@ class RecorderApp:
         self._save_state()
         self._refresh_cells()
         self._update_target_status()
+        self._clear_preroll_if_running()
 
     def _on_replay(self):
         if self.review is not None:
@@ -795,6 +871,7 @@ class RecorderApp:
         else:
             self._set_status("All keys complete — build the pack or "
                              "record again.", markup=True)
+        self._clear_preroll_if_running()
 
     def _advance_after_review(self, key, take):
         """Progression advance after approving a take (old immediate flow)."""
@@ -821,6 +898,15 @@ class RecorderApp:
     def _end_cooldown(self):
         self.cooling = False
         return False
+
+    def _clear_preroll_if_running(self):
+        """SPEC 11.9: drop the pre-roll ring after a take is settled so the
+        approve/redo/skip key or click sound is not part of the next take."""
+        try:
+            if self.engine and getattr(self.engine, "_running", False):
+                self.engine.clear_ring()
+        except Exception:
+            pass  # best-effort; never break the review flow
 
     # -- buttons -------------------------------------------------------------
     def _on_redo(self, _button):
@@ -853,6 +939,7 @@ class RecorderApp:
         self._save_state()
         self._refresh_cells()
         self._update_target_status()
+        self._clear_preroll_if_running()
 
     def _on_delete_last(self, _button):
         if self.review is not None:
@@ -875,6 +962,7 @@ class RecorderApp:
         self._save_state()
         self._refresh_cells()
         self._update_target_status()
+        self._clear_preroll_if_running()
 
     def _on_open_folder(self, _button):
         try:
@@ -947,6 +1035,10 @@ class RecorderApp:
     def _on_denoise_changed(self, spin):
         self.engine.denoise_db = int(spin.get_value())
 
+    def _on_start_delay_changed(self, spin):
+        # SPEC 11.9: applies to the next Start press (live).
+        self.start_delay_ms = int(spin.get_value())
+
     def _on_choose_output(self, _button):
         dialog = Gtk.FileChooserDialog(
             title="Choose output folder", parent=self.window,
@@ -989,6 +1081,7 @@ def _run_check(args):
         return 1
     del app  # never shown, engine never started
     print("OUTPUT %s" % args.output)
+    print("DELAY %d" % args.start_delay_ms)
     print("CHECK OK keys=%d takes=%d" % (len(args.keys_list), args.takes))
     return 0
 

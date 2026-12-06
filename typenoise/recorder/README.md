@@ -89,6 +89,26 @@ electrical hum harmonics):
 - Takes recorded **before** this stage were saved without denoise — re-record
   old noisy takes to benefit from it.
 
+## Start delay and click-free takes
+
+Pressing **Start** with the mouse used to capture the click itself: the app
+starts the pre-roll ring immediately, so the mouse click (and later the
+approve key between takes) could end up inside the recorded WAV. Two fixes
+(SPEC 11.9):
+
+- **Delayed start**: recording begins **200 ms** after the Start click by
+  default (`--start-delay-ms`, range 0–1000; **0 disables** the delay and
+  starts immediately). The status shows *Recording starts in … ms — get
+  ready…* during the countdown; clicking Start/Pause again cancels it. The
+  settings row exposes a **Start delay (ms)** spinbutton (0–1000, step 50)
+  that applies live to the next Start press.
+- **Pre-roll clearing**: after every approved / redone / skipped take (and
+  in the auto-approve flow), the pre-roll ring buffer is emptied before the
+  next key is armed — so the approve key or click sound is never part of the
+  next take's pre-roll.
+
+Tip: if your mouse is noisy, raise the delay to **400–500 ms**.
+
 ## Preview & approve
 
 After each successful save the app now enters a short **review** state instead
@@ -139,6 +159,7 @@ gain or moving the mic closer is still the better fix for noisy recordings.
 | `--highpass-hz` | 100.0 | high-pass cutoff removing fan rumble / hum (0 disables) |
 | `--amp-db` | 0.0 | manual final gain in dB (soft-limited at 0.89 peak) |
 | `--denoise-db` | 12.0 | spectral noise cleanup amount in dB (0 disables) |
+| `--start-delay-ms` | 200 | delay before recording starts after Start, to avoid capturing the mouse click (0 disables) |
 | `--auto-approve` | off | skip the review step (immediate advance; for scripting) |
 | `--no-preview-sound` | off | do not auto-play the preview of a saved take |
 | `--capture-cmd CMD` | `parec --format=s16le --rate=48000 --channels=1 --raw` | custom capture command |

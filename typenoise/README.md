@@ -134,7 +134,10 @@ python3 recorder/app.py          # straight from the repo
 
 Takes are saved to `~/Documents/sample-recorder/` by default (created on
 startup — recordings no longer land inside the repo); override with
-`--output DIR`.
+`--output DIR`. Recording starts 200 ms after the Start click by default
+(`--start-delay-ms`, 0 disables) so the mouse click is not captured, and the
+pre-roll ring is cleared after every settled take so approve-key sounds never
+leak into the next recording.
 
 Workflow: record your takes → build a pack with `tools/build_pack.py` (the **Build pack…** button does
 this for you) → set the generator's **Sample pack** parameter to the pack name or path. The Settings row also
