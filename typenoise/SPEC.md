@@ -441,3 +441,32 @@ Contract:
   3. `--check` still prints `CHECK OK keys=<n> takes=<n>`.
   Keep GUI E2E (`run_gui_test.sh`) and unit tests green; it passes `--output` explicitly so nothing else changes.
 - Acceptance: `python3 recorder/app.py --check | grep -c '^OUTPUT '` = 1; isolated-HOME check shows the temp HOME path; unit tests `OK`; GUI E2E `GUI TEST PASSED`; a real-ish smoke run with default output + fake capture writes `<HOME>/Documents/sample-recorder/<key>_0.wav`, and no WAV is written under the repo `samples/` directory.
+
+## 11.8 Noise cleanup step (spectral denoise, round 5)
+
+User asked for an explicit noise-cleanup step (steady mic/coil-whine/fan noise), beyond the gate. Add a spectral-subtraction denoise stage to the recorder processing chain.
+
+Pipeline order in `recorder/audio.py::process_window`: (1) high-pass → **(1b) spectral denoise** → (2) noise-floor estimate → (3) boost-capped peak normalize → (4) trim → (5) soft gate → (6) final gain. The denoise step runs BEFORE normalization so the noise floor is estimated on raw levels.
+
+Engine contract:
+- `spectral_denoise(samples, rate=RATE, reduction_db=12.0, frame=1024, hop=256, percentile=20.0, smooth=0.5) -> (out, stats)`:
+  - STFT with Hann window (frame 1024, hop 256); rfft magnitude/phase (use numpy if importable, otherwise a pure-Python radix-2 FFT fallback — numpy is OPTIONAL, the module must import without it).
+  - Noise profile per bin = `percentile(percentile)` of |X| across frames (percentile 20 default).
+  - Per frame/bin gain `g = clip(1 - (noise*2.0)/max(mag,1e-9), floor, 1)` where `floor = 10**(-reduction_db/20)`; smooth gains in time (EMA `smooth`) and across 3 neighbouring bins (0.25/0.5/0.25).
+  - Overlap-add with Hann analysis+synthesis windows and proper window-power normalization; no clipping (output may exceed 1 temporarily; the next normalize stage handles it).
+  - stats: `denoise_db` (effective average attenuation in dB over frames where gate applied), `denoise_reduction_db` (RMS reduction in the quietest 100 ms segment before/after).
+  - `reduction_db <= 0` → pass-through (out = copy, stats zeros). Works on mono float lists; rate is 48000 in practice.
+- `process_window(..., denoise_db=12.0)` new last kwarg; stats gain `denoise_db`, `denoise_reduction_db`. `trim_normalize(..., denoise_db=0.0)` default disabled to keep old callers identical.
+- `RecorderEngine(..., denoise_db=12.0)` kwarg + `self.denoise_db` live attribute; `last_stats` includes the new keys.
+
+App contract (`recorder/app.py`):
+- CLI `--denoise-db` (float, default 12.0, help "spectral noise cleanup amount in dB, 0 disables").
+- GUI: first settings row AFTER "Pack name" add label `Denoise (dB):` + `Gtk.SpinButton.new_with_range(0, 30, 1)` with value `args.denoise_db`; handler updates `self.engine.denoise_db` live (same pattern as Amp/Gate/Boost). Keep the existing second row unchanged.
+- Status line / stats display may append `denoise -X.X dB` when `denoise_reduction_db > 0.5` (optional but nice).
+- Docs: `recorder/README.md` add a "Noise cleanup (spectral denoise)" subsection: default 12 dB, 0 disables, processing order (high-pass → denoise → normalize → trim → gate → amp), what it removes (steady broadband/tonal noise) vs what it cannot (non-stationary noise, speech), CPU cost note, and that old noisy takes must be re-recorded. Top-level `README.md` recorder section: mention the Denoise control in the feature sentence.
+- Tests (`tests/recorder/test_audio_engine.py`): add
+  1. `test_spectral_denoise_reduces_steady_noise`: synthetic 0.9 s window = quiet tail + one click (0.2 peak) + steady 100 Hz tone at 0.01 amplitude; compare tail (last 150 ms) RMS before/after `spectral_denoise(..., reduction_db=12)`; assert tail RMS drops by >= 6 dB and click peak retained >= 80% of before.
+  2. `test_spectral_denoise_disabled`: `reduction_db=0` returns identical samples (allclose 1e-9).
+  3. `test_process_window_reports_denoise_stats`: stats contains `denoise_db` / `denoise_reduction_db` keys; with denoise_db=0 they are 0.
+  Keep all existing 15 tests green.
+- Acceptance: unit tests `OK` (18); `python3 recorder/app.py --check` unchanged; GUI E2E `GUI TEST PASSED`; a measured demo on the real noisy take `~/Documents/sample-recorder/a_0.wav` reports (write `tests/out/denoise_demo.txt`): tail noise floor before/after in dBFS and the reduction, plus click peak before/after; reduce noise floor by >= 6 dB without losing the click (Peak retained >= 80%).

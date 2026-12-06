@@ -3,6 +3,7 @@ python3 -m unittest discover -s tests/recorder -p 'test_*.py' -v
 """
 import math
 import os
+import random
 import sys
 import unittest
 import wave
@@ -12,7 +13,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, ROOT)
 
 from recorder.audio import (RecorderEngine, process_window, highpass,  # noqa: E402
-                            trim_normalize)
+                            trim_normalize, spectral_denoise)
+import recorder.audio as audio  # noqa: E402
 
 FAKE_CAPTURE = os.path.join(HERE, 'fake_capture.py')
 OUT_DIR = os.path.join(ROOT, 'tests', 'out')
@@ -223,6 +225,103 @@ class TestAudioEngine(unittest.TestCase):
         self.assertGreaterEqual(peak, 0.88)
         self.assertLessEqual(peak, 0.90)
         self.assertAlmostEqual(stats['final_gain_db'], 12.0)
+
+
+    # -- SPEC 11.8 spectral denoise -----------------------------------------
+
+    @staticmethod
+    def _noisy_window():
+        """0.9 s: click burst (0.2 peak, 20 ms at 0.15 s) + steady 100 Hz
+        tone amp 0.01 + deterministic tiny white noise (LCG)."""
+        n = int(0.9 * 48000)
+        buf = []
+        state = 12345
+        for i in range(n):
+            t = i / 48000.0
+            v = 0.01 * math.sin(2.0 * math.pi * 100.0 * t)
+            state = (1103515245 * state + 12345) % (1 << 31)
+            v += 0.0005 * ((state / float(1 << 30)) - 1.0)
+            buf.append(v)
+        start = int(0.15 * 48000)
+        nb = int(0.020 * 48000)
+        for i in range(nb):
+            buf[start + i] += 0.2 * math.sin(
+                2.0 * math.pi * 1000.0 * (i / 48000.0))
+        return buf
+
+    def test_spectral_denoise_reduces_steady_noise(self):
+        buf = self._noisy_window()
+        out, stats = spectral_denoise(buf, reduction_db=12.0)
+        self.assertEqual(len(out), len(buf))
+        tail_n = int(0.15 * 48000)
+        rms_before = math.sqrt(sum(v * v for v in buf[-tail_n:]) / tail_n)
+        rms_after = math.sqrt(sum(v * v for v in out[-tail_n:]) / tail_n)
+        drop_db = 20.0 * math.log10(rms_before / rms_after)
+        self.assertGreaterEqual(drop_db, 6.0)
+        pk_before = max(abs(v) for v in buf)
+        pk_after = max(abs(v) for v in out)
+        self.assertGreaterEqual(pk_after, 0.80 * pk_before)
+        self.assertGreater(stats['denoise_reduction_db'], 0.0)
+
+    def test_spectral_denoise_disabled(self):
+        buf = self._noisy_window()[:4800]
+        out, stats = spectral_denoise(buf, reduction_db=0.0)
+        self.assertEqual(len(out), len(buf))
+        max_diff = max(abs(a - b) for a, b in zip(out, buf))
+        self.assertLessEqual(max_diff, 1e-9)
+        self.assertEqual(stats['denoise_db'], 0.0)
+        self.assertEqual(stats['denoise_reduction_db'], 0.0)
+
+    def test_process_window_reports_denoise_stats(self):
+        buf = self._noisy_window()
+        _out, stats = process_window(buf, denoise_db=12.0)
+        self.assertIn('denoise_db', stats)
+        self.assertIn('denoise_reduction_db', stats)
+        _out2, stats2 = process_window(buf, denoise_db=0.0)
+        self.assertEqual(stats2['denoise_db'], 0.0)
+        self.assertEqual(stats2['denoise_reduction_db'], 0.0)
+
+    def test_spectral_denoise_fallback_parity(self):
+        buf = self._noisy_window()[:int(0.3 * 48000)]
+        saved = audio._np
+        try:
+            out_np, _s1 = spectral_denoise(buf, reduction_db=12.0)
+            audio._np = None
+            out_fb, _s2 = spectral_denoise(buf, reduction_db=12.0)
+        finally:
+            audio._np = saved
+        self.assertEqual(len(out_np), len(out_fb))
+        max_diff = max(abs(a - b) for a, b in zip(out_np, out_fb))
+        self.assertLessEqual(max_diff, 1e-4)
+
+    def test_spectral_denoise_no_edge_amplification(self):
+        # quiet ambient-like signal (~1e-3 deterministic noise) with a sharp
+        # transient near the head; OLA normalization must not amplify edges.
+        rate = 48000
+        n = int(0.9 * rate)
+        rng = random.Random(1234)
+        buf = [rng.uniform(-1e-3, 1e-3) for _ in range(n)]
+        # sharp transient: 0.05 amplitude, ~5 ms, starting at sample ~100
+        t_len = int(0.005 * rate)
+        start = 100
+        for i in range(t_len):
+            buf[start + i] += 0.05 * math.sin(2.0 * math.pi * 1000.0 * i / rate)
+        out, _stats = spectral_denoise(buf, reduction_db=12.0)
+        self.assertEqual(len(out), len(buf))
+        head_in = max(abs(v) for v in buf[:2048])
+        head_out = max(abs(v) for v in out[:2048])
+        self.assertLessEqual(head_out, 1.05 * head_in)
+        whole_in = max(abs(v) for v in buf)
+        whole_out = max(abs(v) for v in out)
+        self.assertLessEqual(whole_out, 1.05 * whole_in)
+
+    def test_spectral_denoise_length_and_silence(self):
+        rate = 48000
+        n = int(0.3 * rate)
+        buf = [0.0] * n
+        out, _stats = spectral_denoise(buf, reduction_db=12.0)
+        self.assertEqual(len(out), len(buf))
+        self.assertLess(max(abs(v) for v in out), 1e-9)
 
 
 if __name__ == '__main__':

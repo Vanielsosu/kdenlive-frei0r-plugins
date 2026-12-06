@@ -158,6 +158,9 @@ def _parse_args(argv=None):
                         help="manual final gain in dB applied after the "
                              "noise gate, soft-limited at 0.89 peak "
                              "(default: 0.0)")
+    parser.add_argument("--denoise-db", type=float, default=12.0,
+                        metavar="DB", help="spectral noise cleanup amount "
+                                           "in dB (0 disables)")
     parser.add_argument("--auto-approve", action="store_true",
                         help="skip the review step: saved takes advance "
                              "immediately (for scripting/headless tests)")
@@ -227,6 +230,7 @@ class RecorderApp:
             gate_db=args.gate_db,
             max_boost_db=args.max_boost_db,
             final_gain_db=args.amp_db,
+            denoise_db=args.denoise_db,
             device=args.device)
 
         self._build_window()
@@ -372,6 +376,14 @@ class RecorderApp:
         self.pack_entry.set_width_chars(14)
         self.pack_entry.set_text(self.args.pack_name)
         row.attach(self.pack_entry, 7, 0, 1, 1)
+
+        # Spectral denoise (SPEC 11.8): applied live to the engine before
+        # normalization; 0 disables the stage.
+        row.attach(Gtk.Label(label="Denoise (dB):"), 8, 0, 1, 1)
+        self.denoise_spin = Gtk.SpinButton.new_with_range(0, 30, 1)
+        self.denoise_spin.set_value(self.args.denoise_db)
+        self.denoise_spin.connect("value-changed", self._on_denoise_changed)
+        row.attach(self.denoise_spin, 9, 0, 1, 1)
 
         # Trim settings (SPEC 11.4): applied live to the engine, which is
         # already constructed with args.pre_ms/tail_ms/min_ms above.
@@ -701,6 +713,9 @@ class RecorderApp:
             parts.append("gain %+.0f dB" % gain)
         if amp:
             parts.append("amp %+.1f dB" % amp)
+        denoise_red = stats.get("denoise_reduction_db", 0.0) or 0.0
+        if denoise_red > 0.5:
+            parts.append("denoise -%.1f dB" % denoise_red)
         text = " — ".join(parts) + " (peak %.1f dBFS)" % db
         if snr is not None and snr < 18.0:
             text += (" ⚠ low signal — move the mic closer or raise input gain")
@@ -928,6 +943,9 @@ class RecorderApp:
 
     def _on_boost_changed(self, spin):
         self.engine.max_boost_db = float(spin.get_value())
+
+    def _on_denoise_changed(self, spin):
+        self.engine.denoise_db = int(spin.get_value())
 
     def _on_choose_output(self, _button):
         dialog = Gtk.FileChooserDialog(

@@ -68,6 +68,27 @@ status shows the measured SNR and applied gain; when **SNR < 18 dB** a
 gain or move the mic closer. Recordings made before this fix were
 over-normalized and must be re-recorded.
 
+## Noise cleanup (spectral denoise)
+
+Beyond the gate, every take passes through a **spectral-subtraction denoise**
+stage that removes steady broadband and tonal noise (fan hiss, coil whine,
+electrical hum harmonics):
+
+- Default amount is **12 dB** of attenuation; **0 disables** the stage
+  (`--denoise-db`). The settings row exposes a **Denoise (dB)** spinbutton
+  (0–30, step 1) that applies live to new takes.
+- Processing order: **high-pass → denoise → normalize → trim → gate → amp**.
+  Denoise runs before normalization so the noise floor is estimated on raw
+  levels; the click peak is preserved (the next stages re-normalize anyway).
+- What it removes: *steady* noise present throughout the take. What it cannot
+  remove: non-stationary noise (someone talking, a door slam) or noise that
+  overlaps the click in time and frequency — for those, re-record closer to a
+  quieter source.
+- CPU note: the STFT denoise adds noticeable per-take processing time; it is
+  negligible for short takes but shows up on slow machines with long windows.
+- Takes recorded **before** this stage were saved without denoise — re-record
+  old noisy takes to benefit from it.
+
 ## Preview & approve
 
 After each successful save the app now enters a short **review** state instead
@@ -117,6 +138,7 @@ gain or moving the mic closer is still the better fix for noisy recordings.
 | `--max-boost-db` | 18.0 | maximum normalization boost for quiet takes |
 | `--highpass-hz` | 100.0 | high-pass cutoff removing fan rumble / hum (0 disables) |
 | `--amp-db` | 0.0 | manual final gain in dB (soft-limited at 0.89 peak) |
+| `--denoise-db` | 12.0 | spectral noise cleanup amount in dB (0 disables) |
 | `--auto-approve` | off | skip the review step (immediate advance; for scripting) |
 | `--no-preview-sound` | off | do not auto-play the preview of a saved take |
 | `--capture-cmd CMD` | `parec --format=s16le --rate=48000 --channels=1 --raw` | custom capture command |

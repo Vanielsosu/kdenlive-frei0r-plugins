@@ -12,10 +12,228 @@ import threading
 import wave
 from collections import deque
 
+try:
+    import numpy as _np
+except Exception:  # numpy is OPTIONAL; pure-Python fallback below (SPEC 11.8)
+    _np = None
+
 DEFAULT_CAPTURE_CMD = "parec --format=s16le --rate=48000 --channels=1 --raw"
 
 RATE = 48000
 CHUNK_SAMPLES = 4800          # 100 ms per read chunk (9600 bytes)
+
+
+def _fft(x, inverse=False):
+    """Radix-2 complex FFT (pure-Python fallback when numpy is absent).
+
+    x: list of complex. Returns a new list of complex, in-place order
+    (bit-reversal free Cooley-Tukey). inverse=True applies 1/n scaling and
+    the conjugate twiddle factors. Length must be a power of two.
+    """
+    n = len(x)
+    if n & (n - 1):
+        raise ValueError('radix-2 FFT requires power-of-two length')
+    w = [complex(v) for v in x]
+    # bit-reversal permutation
+    j = 0
+    for i in range(1, n):
+        bit = n >> 1
+        while j & bit:
+            j ^= bit
+            bit >>= 1
+        j |= bit
+        if i < j:
+            w[i], w[j] = w[j], w[i]
+    sign = -1.0 if inverse else 1.0
+    length = 2
+    while length <= n:
+        ang = sign * 2.0 * math.pi / length
+        wlen = complex(math.cos(ang), math.sin(ang))
+        half = length >> 1
+        for i in range(0, n, length):
+            cur = 1.0 + 0.0j
+            for k in range(half):
+                u = w[i + k]
+                v = w[i + k + half] * cur
+                w[i + k] = u + v
+                w[i + k + half] = u - v
+                cur *= wlen
+        length <<= 1
+    if inverse:
+        inv_n = 1.0 / n
+        w = [v * inv_n for v in w]
+    return w
+
+
+def _frame_spectrum(seg, hann):
+    """rfft of (seg*hann) -> (magnitudes, phases) lists; numpy or fallback."""
+    win = [seg[i] * hann[i] for i in range(len(seg))]
+    if _np is not None:
+        spec = _np.fft.rfft(_np.asarray(win))
+        mag = _np.abs(spec).tolist()
+        phase = _np.angle(spec).tolist()
+        return mag, phase
+    full = _fft(win)
+    half = len(full) // 2 + 1
+    mag = [abs(v) for v in full[:half]]
+    phase = [math.atan2(v.imag, v.real) for v in full[:half]]
+    return mag, phase
+
+
+def _iframe_spectrum(mag, phase, n):
+    """Inverse of _frame_spectrum: real time-domain frame of length n."""
+    half = len(mag)
+    if _np is not None:
+        spec = _np.zeros(half, dtype=_np.complex128)
+        for k in range(half):
+            spec[k] = mag[k] * complex(math.cos(phase[k]), math.sin(phase[k]))
+        return _np.fft.irfft(spec, n=n).tolist()
+    full = [0j] * n
+    for k in range(half):
+        a = mag[k] * math.cos(phase[k])
+        b = mag[k] * math.sin(phase[k])
+        full[k] = complex(a, b)
+        if 0 < k < half - 1:
+            full[n - k] = complex(a, -b)
+    out = _fft(full, inverse=True)
+    return [v.real for v in out[:n]]
+
+
+def spectral_denoise(samples, rate=RATE, reduction_db=12.0, frame=1024,
+                     hop=256, percentile=20.0, smooth=0.5):
+    """Spectral-subtraction noise cleanup (SPEC 11.8). Returns (out, stats).
+
+    Hann-windowed STFT (frame/hop samples); per-bin noise profile = the
+    `percentile`-th percentile of magnitudes across frames; per frame/bin
+    gain g = clip(1 - noise*2.0/max(mag, 1e-9), floor, 1) with
+    floor = 10**(-reduction_db/20); gains smoothed in time (EMA `smooth`)
+    and across 3 neighbouring bins (0.25/0.5/0.25); overlap-add with Hann
+    analysis+synthesis windows and window-power normalization. Output length
+    equals input length; no clipping is applied here.
+
+    stats: denoise_db (average applied attenuation in dB over frames where
+    the gate was applied) and denoise_reduction_db (RMS reduction of the
+    quietest 100 ms segment before/after, dB). reduction_db <= 0 ->
+    pass-through copy with zero stats.
+    """
+    n = len(samples)
+    zero_stats = {'denoise_db': 0.0, 'denoise_reduction_db': 0.0}
+    if n == 0:
+        return [], dict(zero_stats)
+    if reduction_db <= 0:
+        return list(samples), zero_stats
+
+    hann = [0.5 - 0.5 * math.cos(2.0 * math.pi * i / frame)
+            for i in range(frame)]
+    # Zero-pad head and tail so every real sample sits where the Hann
+    # window-power sum is well-conditioned (fixes head amplification:
+    # without padding, wsum near sample 0 is ~0 while the residual is not).
+    pad_start = frame
+    pad_end = frame + hop
+    padded = [0.0] * pad_start + list(samples) + [0.0] * pad_end
+    n_pad = len(padded)
+    # tile the padded signal with frames of `hop` samples; the last frame
+    # must end at or before n_pad so every segment has full length `frame`
+    n_frames = max(1, int(math.floor((n_pad - frame) / float(hop))) + 1)
+
+    # -- analysis ----------------------------------------------------------
+    mags = []
+    phases = []
+    for f in range(n_frames):
+        seg = padded[f * hop:f * hop + frame]
+        mag, phase = _frame_spectrum(seg, hann)
+        mags.append(mag)
+        phases.append(phase)
+    n_bins = len(mags[0])
+
+    # noise profile: percentile of magnitudes across frames, per bin
+    idx = int(percentile / 100.0 * (n_frames - 1))
+    if idx > n_frames - 1:
+        idx = n_frames - 1
+    noise = [0.0] * n_bins
+    for k in range(n_bins):
+        col = sorted(mags[f][k] for f in range(n_frames))
+        noise[k] = col[idx]
+
+    # -- gains -------------------------------------------------------------
+    floor = 10.0 ** (-reduction_db / 20.0)
+    gains = []
+    atten_sum = 0.0
+    atten_cnt = 0
+    for f in range(n_frames):
+        row = mags[f]
+        g = [0.0] * n_bins
+        for k in range(n_bins):
+            v = 1.0 - (noise[k] * 2.0) / max(row[k], 1e-9)
+            if v < floor:
+                v = floor
+            elif v > 1.0:
+                v = 1.0
+            g[k] = v
+            if v < 0.999:
+                atten_sum += -20.0 * math.log10(v)
+                atten_cnt += 1
+        gains.append(g)
+
+    # EMA smoothing over time
+    if smooth > 0.0 and n_frames > 1:
+        for f in range(1, n_frames):
+            prev = gains[f - 1]
+            cur = gains[f]
+            gains[f] = [smooth * prev[k] + (1.0 - smooth) * cur[k]
+                        for k in range(n_bins)]
+
+    # 3-bin smoothing across frequency (0.25/0.5/0.25, edge-replicated)
+    for f in range(n_frames):
+        g = gains[f]
+        sm = [0.0] * n_bins
+        for k in range(n_bins):
+            a = g[k - 1] if k > 0 else g[0]
+            b = g[k + 1] if k < n_bins - 1 else g[n_bins - 1]
+            sm[k] = 0.25 * a + 0.5 * g[k] + 0.25 * b
+        gains[f] = sm
+
+    # -- synthesis (overlap-add with window-power normalization) -----------
+    acc = [0.0] * n_pad
+    wsum = [0.0] * n_pad
+    for f in range(n_frames):
+        g = gains[f]
+        mag = [mags[f][k] * g[k] for k in range(n_bins)]
+        frame_out = _iframe_spectrum(mag, phases[f], frame)
+        base = f * hop
+        for i in range(frame):
+            acc[base + i] += frame_out[i] * hann[i]
+            wsum[base + i] += hann[i] * hann[i]
+    out_full = [acc[i] / wsum[i] if wsum[i] > 1e-9 else 0.0
+                for i in range(n_pad)]
+    # crop away the zero padding: returned length == len(samples)
+    out = out_full[pad_start:pad_start + n]
+
+    # -- stats --------------------------------------------------------------
+    denoise_db = atten_sum / atten_cnt if atten_cnt else 0.0
+
+    quiet_ms = max(1, int(rate * 0.1))
+    best_i = 0
+    best_rms = None
+    for i in range(0, n - quiet_ms + 1, quiet_ms):
+        chunk = samples[i:i + quiet_ms]
+        rms = math.sqrt(sum(v * v for v in chunk) / len(chunk))
+        if best_rms is None or rms < best_rms:
+            best_rms = rms
+            best_i = i
+    seg_in = samples[best_i:best_i + quiet_ms]
+    seg_out = out[best_i:best_i + quiet_ms]
+    rms_in = math.sqrt(sum(v * v for v in seg_in) / len(seg_in))
+    rms_out = math.sqrt(sum(v * v for v in seg_out) / len(seg_out))
+    if rms_in > 0 and rms_out > 0:
+        reduction = 20.0 * math.log10(rms_in / rms_out)
+        if reduction < 0.0:
+            reduction = 0.0
+    else:
+        reduction = 0.0
+
+    stats = {'denoise_db': denoise_db, 'denoise_reduction_db': reduction}
+    return out, stats
 
 
 def highpass(samples, cutoff_hz, rate=RATE):
@@ -60,11 +278,13 @@ def highpass(samples, cutoff_hz, rate=RATE):
 def process_window(samples, peak_dbfs=-3.0, pre_ms=15, tail_ms=250,
                    min_ms=200, threshold_ratio=0.02, threshold_floor=0.0005,
                    highpass_hz=100.0, gate_db=10.0, max_boost_db=18.0,
-                   final_gain_db=0.0):
-    """Full noise-handling pipeline (SPEC 11.5). Returns (out, stats).
+                   final_gain_db=0.0, denoise_db=12.0):
+    """Full noise-handling pipeline (SPEC 11.5 + 11.8). Returns (out, stats).
 
     1. empty input -> ([], zeroed stats).
     2. high-pass at highpass_hz (0 disables).
+    2b. spectral denoise (SPEC 11.8) before normalization so the noise floor
+        is estimated on raw levels; denoise_db <= 0 disables it.
     3. noise floor: 20th percentile of 10 ms RMS windows over hp.
     4. peak normalize with boost capped at max_boost_db.
     5. trim as SPEC 11.4 (relative threshold, pre/tail/min).
@@ -78,13 +298,15 @@ def process_window(samples, peak_dbfs=-3.0, pre_ms=15, tail_ms=250,
         stats = {'raw_peak_dbfs': 0.0, 'noise_floor_dbfs': 0.0, 'snr_db': 0.0,
                  'gain_db': 0.0, 'gate_db': gate_db,
                  'highpass_hz': highpass_hz, 'duration_s': 0.0,
-                 'final_gain_db': final_gain_db, 'final_peak_dbfs': -120.0}
+                 'final_gain_db': final_gain_db, 'final_peak_dbfs': -120.0,
+                 'denoise_db': 0.0, 'denoise_reduction_db': 0.0}
         return [], stats
 
     # 2. high-pass
     hp = highpass(samples, highpass_hz) if highpass_hz > 0 else list(samples)
 
-    # 3. noise floor: 10 ms RMS windows, 20th percentile
+    # 3. noise floor: 10 ms RMS windows, 20th percentile (estimated on the
+    # raw high-passed levels, before denoise/normalize -- SPEC 11.8)
     win = RATE // 100  # 480 samples = 10 ms
     rms_values = []
     for i in range(0, n - win + 1, win):
@@ -96,6 +318,12 @@ def process_window(samples, peak_dbfs=-3.0, pre_ms=15, tail_ms=250,
     percentile20 = rms_sorted[int(0.20 * (len(rms_sorted) - 1))]
     nf_lin = percentile20
     nf_db = 20.0 * math.log10(percentile20) if percentile20 > 0 else -120.0
+
+    # 2b. spectral denoise (SPEC 11.8), before normalization
+    if denoise_db > 0:
+        hp, dn_stats = spectral_denoise(hp, RATE, reduction_db=denoise_db)
+    else:
+        dn_stats = {'denoise_db': 0.0, 'denoise_reduction_db': 0.0}
 
     # 4. gain with boost cap
     raw_peak = max(abs(v) for v in hp)
@@ -160,6 +388,8 @@ def process_window(samples, peak_dbfs=-3.0, pre_ms=15, tail_ms=250,
              'gate_db': gate_db, 'highpass_hz': highpass_hz,
              'duration_s': len(out) / RATE,
              'final_gain_db': final_gain_db,
+             'denoise_db': dn_stats['denoise_db'],
+             'denoise_reduction_db': dn_stats['denoise_reduction_db'],
              'final_peak_dbfs': 20.0 * math.log10(peak) if peak > 0 else -120.0}
     return out, stats
 
@@ -167,16 +397,17 @@ def process_window(samples, peak_dbfs=-3.0, pre_ms=15, tail_ms=250,
 def trim_normalize(samples, peak_dbfs=-3.0, pre_ms=15, tail_ms=250,
                    min_ms=200, threshold_ratio=0.02, threshold_floor=0.0005,
                    highpass_hz=0.0, gate_db=0.0, max_boost_db=60.0,
-                   final_gain_db=0.0):
+                   final_gain_db=0.0, denoise_db=0.0):
     """Backward-compatible wrapper around process_window (SPEC 11.4).
 
-    Defaults disable high-pass and gate and keep the boost cap effectively
-    unbounded so old callers see the original normalize-then-trim behavior.
+    Defaults disable high-pass, gate and denoise and keep the boost cap
+    effectively unbounded so old callers see the original normalize-then-trim
+    behavior.
     """
     out, _stats = process_window(samples, peak_dbfs, pre_ms, tail_ms, min_ms,
                                  threshold_ratio, threshold_floor,
                                  highpass_hz, gate_db, max_boost_db,
-                                 final_gain_db)
+                                 final_gain_db, denoise_db)
     return out
 
 
@@ -185,7 +416,7 @@ class RecorderEngine:
                  peak_dbfs=-3.0, pre_ms=15, tail_ms=250, min_ms=200,
                  threshold_ratio=0.02, threshold_floor=0.0005,
                  highpass_hz=100.0, gate_db=10.0, max_boost_db=18.0,
-                 final_gain_db=0.0, device=None):
+                 final_gain_db=0.0, denoise_db=12.0, device=None):
         self.ring_ms = ring_ms
         self.post_ms = post_ms
         self.peak_dbfs = peak_dbfs
@@ -198,6 +429,7 @@ class RecorderEngine:
         self.gate_db = gate_db
         self.max_boost_db = max_boost_db
         self.final_gain_db = final_gain_db
+        self.denoise_db = denoise_db
         self.last_stats = None
         self._ring_samples = max(CHUNK_SAMPLES, int(ring_ms * RATE / 1000))
         self._post_samples = int(post_ms * RATE / 1000)
@@ -327,7 +559,8 @@ class RecorderEngine:
         processed, stats = process_window(
             window, self.peak_dbfs, self.pre_ms, self.tail_ms, self.min_ms,
             self.threshold_ratio, self.threshold_floor, self.highpass_hz,
-            self.gate_db, self.max_boost_db, self.final_gain_db)
+            self.gate_db, self.max_boost_db, self.final_gain_db,
+            self.denoise_db)
         self.last_stats = stats
         if processed:
             self._ready.put(processed)

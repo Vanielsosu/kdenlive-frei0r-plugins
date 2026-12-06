@@ -147,8 +147,10 @@ Each saved take is now auto-played for review before it counts: approve with **A
 replay with **P**, skip with **S**; the **Amp (dB)** spinbutton (`--amp-db`) adds a soft-limited manual gain
 after the noise gate. Use `--auto-approve` (and `--no-preview-sound`) to keep the old immediate-advance flow
 for scripting and headless tests. Noise handling is on by default — 100 Hz high-pass, a 10 dB soft noise gate
-(`--gate-db`) and an 18 dB boost cap (`--max-boost-db`) stop quiet takes from amplifying fan/coil noise; a
-low-SNR take shows a warning, but raising the input gain or moving the mic closer is still the best fix.
+(`--gate-db`), an 18 dB boost cap (`--max-boost-db`) and a **Denoise (dB)** spectral denoise control
+(`--denoise-db`, default 12, 0 disables) that strips steady fan/coil noise; these stop quiet takes from
+amplifying fan/coil noise; a low-SNR take shows a warning, but raising the input gain or moving the mic
+closer is still the best fix.
 
 Headless end-to-end test (Xvfb + xdotool, no display needed):
 
