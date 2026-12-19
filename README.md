@@ -10,6 +10,8 @@ wrapper (`xml/*.xml`) that gives it a friendly name, description and controls in
 the Kdenlive UI. Each pack ships its own render-based test harness, install
 scripts and detailed documentation.
 
+Current release: **v1.0.0** — see [CHANGELOG.md](CHANGELOG.md).
+
 ## Contents
 
 ### Transitions (Kdenlive **Compositions** panel)
@@ -33,17 +35,19 @@ scripts and detailed documentation.
 | Name | MLT service | Controls |
 |------|-------------|----------|
 | Lag Simulation | `frei0r.lagsim` | drop FPS, instability (unstable frame pacing), blur (motion/box blur) |
-| Typing Text | `frei0r.typetext` | typing progress (animated), 5 styles, 5 cursors, 3 blink modes, font size, colors, position, font family, text |
+| Typing Text | `frei0r.typetext` | typing progress (animated), 5 styles, 5 cursors, 3 blink modes, font size, text/background colors, background opacity, X/Y position, horizontal/vertical alignment, font family, text |
 
 ### Generator (Kdenlive **Project → Add Media → Generators**)
 
 | Name | MLT service | Controls |
 |------|-------------|----------|
-| Empty Source | `frei0r.emptysrc` | mode (transparent / solid), color, opacity |
+| Empty Source | `frei0r.emptysrc` | mode (transparent / solid color / checkerboard preview), color, opacity |
 | Typing Sound | `typenoise` (native MLT producer) | text (multiline), 5 synth styles, volume, recorded sample pack, variation seed, cursor clicks |
 
 An Empty Source clip is fully transparent by default; use it as a track filler or
-as a custom-color background.
+as a key/overlay source. Mode **1 (Custom color)** gives a filled background; mode
+**2 (Checkerboard preview)** draws an opaque checkerboard so effects stay visible
+while you edit, before switching back to transparent mode for the final composite.
 
 **Typing Sound** is not a frei0r plugin: it is a native MLT producer (`typenoise`)
 that generates synchronized typing clicks from the text you enter in its
@@ -55,13 +59,15 @@ for the full guide.
 
 **Keyboard Sample Recorder** (`recorder/`) is a small GTK3 app that makes
 recording your own mechanical-keyboard sample pack easy: pick the keys, press
-**Start**, hit each highlighted key and every click is captured from your
-microphone through PipeWire/PulseAudio, de-noised (4th-order high-pass + noise
-gate), trimmed with a proper tail, normalized with a boost cap and saved as a
-pack-ready 48 kHz mono 16-bit WAV set. Each take is **previewed and approved**
-before it counts; a **Amp (dB)** setting adds manual gain and **Gate (dB)** /
-**Boost max (dB)** control the noise handling. Takes are saved to
-`~/Documents/sample-recorder/` by default (no longer inside the repo). Launch it
+**Start**, hit each highlighted key (after a configurable **Start delay** so you
+can get ready) and every click is captured from your microphone through
+PipeWire/PulseAudio, cleaned up (4th-order high-pass + spectral-subtraction
+**Denoise** `12 dB` by default + noise gate), trimmed with a proper tail,
+normalized with a boost cap and saved as a pack-ready 48 kHz mono 16-bit WAV set.
+Each take is **previewed and approved** before it counts; an **Amp (dB)** setting
+adds manual gain and **Denoise (dB)** / **Gate (dB)** / **Boost max (dB)**
+control the noise handling. Takes are saved to `~/Documents/sample-recorder/` by
+default (no longer inside the repo). Launch it
 with `kdenlive-record-samples` (or `python3 recorder/app.py`), then build the
 pack with
 `python3 tools/build_pack.py --input ~/Documents/sample-recorder --output samples/my-keyboard --name
@@ -86,13 +92,15 @@ my-keyboard` and set generator parameter **3 (Sample pack)** to `my-keyboard`. S
 ## Build
 
 ```bash
-for pack in transitions extras texttools; do
+for pack in transitions extras texttools typenoise; do
   make -C "$pack"
 done
 ```
 
 Each pack is a standalone Makefile project; `make -C transitions` etc. builds all
-its plugins into `build/`.
+its plugins into `build/`. `typenoise/` builds a native MLT producer module
+(`build/libmlttypenoise.so`) and needs the MLT 7 and libsndfile development
+headers.
 
 ## Install (user-local, no root)
 
@@ -173,6 +181,7 @@ test. Individual test commands are described in each pack's README.
 ├── docs/           # Kdenlive UI screenshots
 ├── install-all.sh
 ├── uninstall-all.sh
+├── CHANGELOG.md
 ├── LICENSE         # GPL-2.0-or-later
 └── README.md       # this file
 ```
